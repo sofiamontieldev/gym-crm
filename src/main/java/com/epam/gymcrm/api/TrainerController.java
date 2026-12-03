@@ -61,7 +61,7 @@ public class TrainerController {
     }
 
     @GetMapping("/{username}")
-    @SecurityRequirement(name = "basicAuth")
+    @SecurityRequirement(name = "bearerAuth")
     @Operation(summary = "Get trainer profile")
     public ApiDtos.TrainerProfileResponse get(Authentication authentication,
                                               @PathVariable String username) {
@@ -70,7 +70,7 @@ public class TrainerController {
     }
 
     @PutMapping("/{username}")
-    @SecurityRequirement(name = "basicAuth")
+    @SecurityRequirement(name = "bearerAuth")
     @Operation(summary = "Update trainer profile; specialization is read-only")
     @ApiResponse(responseCode = "200", description = "Trainer profile updated successfully")
     public ApiDtos.TrainerUpdateResponse update(
@@ -83,7 +83,7 @@ public class TrainerController {
     }
 
     @GetMapping("/{username}/trainings")
-    @SecurityRequirement(name = "basicAuth")
+    @SecurityRequirement(name = "bearerAuth")
     @Operation(summary = "Get trainer trainings with optional filters")
     public List<ApiDtos.TrainingResponse> trainings(
             Authentication authentication,

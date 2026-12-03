@@ -8,34 +8,26 @@ import org.springframework.stereotype.Component;
 @Component
 public class ApiAccessService {
 
-    public GymPrincipal requireActive(Authentication authentication) {
-        GymPrincipal principal = principal(authentication);
-        if (!principal.active()) {
-            throw new AuthenticationException("User is inactive");
-        }
-        return principal;
+    public void requireActive(Authentication authentication) {
+        authenticatedUsername(authentication);
     }
 
-    public GymPrincipal requireActiveSelf(Authentication authentication, String username) {
-        GymPrincipal principal = requireSelf(authentication, username);
-        if (!principal.active()) {
-            throw new AuthenticationException("User is inactive");
-        }
-        return principal;
+    public void requireActiveSelf(Authentication authentication, String username) {
+        requireSelf(authentication, username);
     }
 
-    public GymPrincipal requireSelf(Authentication authentication, String username) {
-        GymPrincipal principal = principal(authentication);
-        if (!principal.username().equals(username)) {
+    public void requireSelf(Authentication authentication, String username) {
+        String authenticatedUsername = authenticatedUsername(authentication);
+        if (!authenticatedUsername.equals(username)) {
             throw new ForbiddenException("A user can only operate on their own account");
         }
-        return principal;
     }
 
-    private GymPrincipal principal(Authentication authentication) {
-        if (authentication == null || !(authentication.getPrincipal() instanceof GymPrincipal principal)) {
+    private String authenticatedUsername(Authentication authentication) {
+        if (authentication == null || !authentication.isAuthenticated()
+                || authentication.getName() == null || authentication.getName().isBlank()) {
             throw new AuthenticationException("Authentication is required");
         }
-        return principal;
+        return authentication.getName();
     }
 }

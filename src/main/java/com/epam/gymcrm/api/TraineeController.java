@@ -63,7 +63,7 @@ public class TraineeController {
     }
 
     @GetMapping("/{username}")
-    @SecurityRequirement(name = "basicAuth")
+    @SecurityRequirement(name = "bearerAuth")
     @Operation(summary = "Get trainee profile")
     public ApiDtos.TraineeProfileResponse get(Authentication authentication,
                                               @PathVariable String username) {
@@ -72,7 +72,7 @@ public class TraineeController {
     }
 
     @PutMapping("/{username}")
-    @SecurityRequirement(name = "basicAuth")
+    @SecurityRequirement(name = "bearerAuth")
     @Operation(summary = "Update trainee profile; status assignment is idempotent")
     @ApiResponse(responseCode = "200", description = "Trainee profile updated successfully")
     public ApiDtos.TraineeUpdateResponse update(
@@ -87,7 +87,7 @@ public class TraineeController {
     }
 
     @DeleteMapping("/{username}")
-    @SecurityRequirement(name = "basicAuth")
+    @SecurityRequirement(name = "bearerAuth")
     @Operation(summary = "Delete trainee and their trainings")
     public ApiDtos.MessageResponse delete(Authentication authentication,
                                           @PathVariable String username) {
@@ -97,7 +97,7 @@ public class TraineeController {
     }
 
     @GetMapping("/{username}/available-trainers")
-    @SecurityRequirement(name = "basicAuth")
+    @SecurityRequirement(name = "bearerAuth")
     @Operation(summary = "List active trainers not assigned to the trainee")
     public List<ApiDtos.TrainerSummary> availableTrainers(
             Authentication authentication,
@@ -109,7 +109,7 @@ public class TraineeController {
     }
 
     @PutMapping("/{username}/trainers")
-    @SecurityRequirement(name = "basicAuth")
+    @SecurityRequirement(name = "bearerAuth")
     @Operation(summary = "Replace the trainee's trainer list")
     public List<ApiDtos.TrainerSummary> replaceTrainers(
             Authentication authentication,
@@ -123,7 +123,7 @@ public class TraineeController {
     }
 
     @GetMapping("/{username}/trainings")
-    @SecurityRequirement(name = "basicAuth")
+    @SecurityRequirement(name = "bearerAuth")
     @Operation(summary = "Get trainee trainings with optional filters")
     public List<ApiDtos.TrainingResponse> trainings(
             Authentication authentication,

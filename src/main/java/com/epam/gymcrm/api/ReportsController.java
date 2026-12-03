@@ -2,6 +2,7 @@ package com.epam.gymcrm.api;
 
 import com.epam.gymcrm.integration.reports.ReportsClient;
 import com.epam.gymcrm.integration.reports.TrainerWorkloadResponse;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -15,6 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/reports")
 @Validated
+@SecurityRequirement(name = "bearerAuth")
 @ConditionalOnProperty(name = "gym.integrations.reports.enabled", havingValue = "true")
 public class ReportsController {
 

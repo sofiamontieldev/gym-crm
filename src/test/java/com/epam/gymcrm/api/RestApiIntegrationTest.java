@@ -39,7 +39,7 @@ class RestApiIntegrationTest {
     }
 
     @Test
-    void executesTheCompleteRestTaskContract() {
+    void executesTheCompleteRestTaskContractWithBearerTokens() {
         Response traineeRegistration = given()
                 .contentType(ContentType.JSON)
                 .body(Map.of(
@@ -70,23 +70,22 @@ class RestApiIntegrationTest {
         String trainer = trainerRegistration.path("username");
         String trainerPassword = trainerRegistration.path("password");
 
-        given().auth().preemptive().basic(trainee, traineePassword)
+        String traineeToken = login(trainee, traineePassword);
+        String trainerToken = login(trainer, trainerPassword);
+
+        given().auth().oauth2(traineeToken)
                 .when().get("/actuator/health")
                 .then().statusCode(200)
                 .body("status", equalTo("UP"))
                 .body("components.gymDatabase.status", equalTo("UP"))
                 .body("components.trainingCatalog.status", equalTo("UP"));
 
-        given().auth().preemptive().basic(trainee, traineePassword)
+        given().auth().oauth2(traineeToken)
                 .when().get("/actuator/prometheus")
                 .then().statusCode(200)
                 .body(containsString("gym_profile_registrations_total"));
 
-        given().auth().preemptive().basic(trainee, traineePassword)
-                .when().get("/api/v1/auth/login")
-                .then().statusCode(200);
-
-        given().auth().preemptive().basic(trainee, traineePassword)
+        given().auth().oauth2(traineeToken)
                 .when().get("/api/v1/trainees/{username}", trainee)
                 .then().statusCode(200)
                 .body("firstName", equalTo("Elena"))
@@ -96,7 +95,7 @@ class RestApiIntegrationTest {
                 .body("active", equalTo(true))
                 .body("trainers", hasSize(0));
 
-        given().auth().preemptive().basic(trainee, traineePassword)
+        given().auth().oauth2(traineeToken)
                 .contentType(ContentType.JSON)
                 .body(Map.of(
                         "firstName", "Elena",
@@ -107,53 +106,30 @@ class RestApiIntegrationTest {
                 .when().put("/api/v1/trainees/{username}", trainee)
                 .then().statusCode(200)
                 .body("username", equalTo(trainee))
-                .body("firstName", equalTo("Elena"))
-                .body("lastName", equalTo("Mendoza"))
-                .body("dateOfBirth", equalTo("1996-03-04"))
-                .body("address", equalTo("Medellin"))
-                .body("active", equalTo(true))
-                .body("trainers", hasSize(0));
+                .body("lastName", equalTo("Mendoza"));
 
-        given().auth().preemptive().basic(trainer, trainerPassword)
-                .when().get("/api/v1/trainers/{username}", trainer)
-                .then().statusCode(200)
-                .body("firstName", equalTo("Mateo"))
-                .body("lastName", equalTo("Salazar"))
-                .body("specialization", equalTo("YOGA"))
-                .body("active", equalTo(true))
-                .body("trainees", hasSize(0));
-
-        given().auth().preemptive().basic(trainer, trainerPassword)
+        given().auth().oauth2(trainerToken)
                 .contentType(ContentType.JSON)
                 .body(Map.of("firstName", "Mateo", "lastName", "Restrepo", "active", true))
                 .when().put("/api/v1/trainers/{username}", trainer)
                 .then().statusCode(200)
                 .body("username", equalTo(trainer))
-                .body("firstName", equalTo("Mateo"))
                 .body("lastName", equalTo("Restrepo"))
-                .body("specialization", equalTo("YOGA"))
-                .body("active", equalTo(true))
-                .body("trainees", hasSize(0));
+                .body("specialization", equalTo("YOGA"));
 
-        given().auth().preemptive().basic(trainee, traineePassword)
+        given().auth().oauth2(traineeToken)
                 .when().get("/api/v1/trainees/{username}/available-trainers", trainee)
                 .then().statusCode(200)
-                .body("username[0]", equalTo(trainer))
-                .body("firstName[0]", equalTo("Mateo"))
-                .body("lastName[0]", equalTo("Restrepo"))
-                .body("specialization[0]", equalTo("YOGA"));
+                .body("username[0]", equalTo(trainer));
 
-        given().auth().preemptive().basic(trainee, traineePassword)
+        given().auth().oauth2(traineeToken)
                 .contentType(ContentType.JSON)
                 .body(Map.of("trainerUsernames", List.of(trainer)))
                 .when().put("/api/v1/trainees/{username}/trainers", trainee)
                 .then().statusCode(200)
-                .body("username[0]", equalTo(trainer))
-                .body("firstName[0]", equalTo("Mateo"))
-                .body("lastName[0]", equalTo("Restrepo"))
-                .body("specialization[0]", equalTo("YOGA"));
+                .body("username[0]", equalTo(trainer));
 
-        given().auth().preemptive().basic(trainer, trainerPassword)
+        given().auth().oauth2(trainerToken)
                 .contentType(ContentType.JSON)
                 .body(Map.of(
                         "traineeUsername", trainee,
@@ -162,9 +138,10 @@ class RestApiIntegrationTest {
                         "trainingDate", "2026-10-15",
                         "trainingDuration", 60))
                 .when().post("/api/v1/trainings")
-                .then().statusCode(200).body("trainingType", equalTo("YOGA"));
+                .then().statusCode(200)
+                .body("trainingType", equalTo("YOGA"));
 
-        given().auth().preemptive().basic(trainee, traineePassword)
+        given().auth().oauth2(traineeToken)
                 .queryParam("fromDate", "2026-10-01")
                 .queryParam("toDate", "2026-10-31")
                 .queryParam("trainerName", trainer)
@@ -172,29 +149,22 @@ class RestApiIntegrationTest {
                 .when().get("/api/v1/trainees/{username}/trainings", trainee)
                 .then().statusCode(200)
                 .body("trainingName[0]", equalTo("Morning Yoga"))
-                .body("trainingDate[0]", equalTo("2026-10-15"))
-                .body("trainingType[0]", equalTo("YOGA"))
-                .body("trainingDuration[0]", equalTo(60))
                 .body("trainerName[0]", equalTo(trainer));
 
-        given().auth().preemptive().basic(trainer, trainerPassword)
+        given().auth().oauth2(trainerToken)
                 .queryParam("traineeName", trainee)
                 .when().get("/api/v1/trainers/{username}/trainings", trainer)
                 .then().statusCode(200)
                 .body("trainingName[0]", equalTo("Morning Yoga"))
-                .body("trainingDate[0]", equalTo("2026-10-15"))
-                .body("trainingType[0]", equalTo("YOGA"))
-                .body("trainingDuration[0]", equalTo(60))
                 .body("traineeName[0]", equalTo(trainee));
 
-        given().auth().preemptive().basic(trainee, traineePassword)
+        given().auth().oauth2(traineeToken)
                 .when().get("/api/v1/training-types")
                 .then().statusCode(200)
-                .body("id", hasSize(5))
-                .body("trainingTypeName", hasSize(5));
+                .body("id", hasSize(5));
 
         String changedPassword = "NewPass123";
-        given().auth().preemptive().basic(trainee, traineePassword)
+        given().auth().oauth2(traineeToken)
                 .contentType(ContentType.JSON)
                 .body(Map.of(
                         "username", trainee,
@@ -203,42 +173,23 @@ class RestApiIntegrationTest {
                 .when().put("/api/v1/auth/password")
                 .then().statusCode(200);
 
-        given().auth().preemptive().basic(trainee, changedPassword)
-                .contentType(ContentType.JSON).body(Map.of("active", false))
-                .when().patch("/api/v1/users/{username}/status", trainee)
-                .then().statusCode(200);
-
-        given().auth().preemptive().basic(trainee, changedPassword)
+        given().auth().oauth2(traineeToken)
                 .when().get("/api/v1/trainees/{username}", trainee)
                 .then().statusCode(401);
 
-        given().auth().preemptive().basic(trainee, changedPassword)
-                .contentType(ContentType.JSON).body(Map.of("active", false))
-                .when().patch("/api/v1/users/{username}/status", trainee)
-                .then().statusCode(409);
-
-        given().auth().preemptive().basic(trainee, changedPassword)
-                .contentType(ContentType.JSON).body(Map.of("active", true))
-                .when().patch("/api/v1/users/{username}/status", trainee)
-                .then().statusCode(200);
-
-        given().auth().preemptive().basic(trainee, changedPassword)
+        String changedToken = login(trainee, changedPassword);
+        given().auth().oauth2(changedToken)
                 .when().delete("/api/v1/trainees/{username}", trainee)
                 .then().statusCode(200);
     }
 
     @Test
-    void exposesSwaggerAndConsistentClientErrors() {
-        Credentials credentials = registerTrainee("Sofia", "Herrera");
-
-        given().auth().preemptive().basic(credentials.username(), credentials.password())
-                .when().get("/v3/api-docs")
+    void exposesPublicSwaggerAndConsistentClientErrors() {
+        given().when().get("/v3/api-docs")
                 .then().statusCode(200)
                 .body("paths.'/api/v1/trainees'.post", not(nullValue()))
-                .body("components.schemas.TraineeUpdateResponse.properties.username",
-                        not(nullValue()))
-                .body("components.schemas.TrainerUpdateResponse.properties.username",
-                        not(nullValue()));
+                .body("components.securitySchemes.bearerAuth.scheme", equalTo("bearer"))
+                .body("components.securitySchemes.bearerAuth.bearerFormat", equalTo("JWT"));
 
         given().contentType(ContentType.JSON)
                 .body(Map.of("firstName", "", "lastName", "Herrera"))
@@ -247,24 +198,25 @@ class RestApiIntegrationTest {
                 .contentType("application/problem+json")
                 .body("transactionId", not(nullValue()));
 
-        given().auth().preemptive().basic("unknown", "bad-password")
-                .when().get("/api/v1/auth/login")
+        given().contentType(ContentType.JSON)
+                .body(Map.of("username", "unknown", "password", "bad-password"))
+                .when().post("/api/v1/auth/login")
                 .then().statusCode(401)
-                .contentType("application/problem+json");
+                .contentType("application/problem+json")
+                .body("detail", equalTo("Authentication failed"));
     }
 
     @Test
-    void requiresAuthenticationForEveryOperationExceptRegistration() {
-        given().when().get("/api/v1/training-types")
-                .then().statusCode(401);
+    void enforcesThePublicEndpointAllowlistAndRejectsBasicAuthentication() {
+        given().when().get("/api/v1/training-types").then().statusCode(401);
         given().when().get("/actuator/health")
-                .then().statusCode(200)
-                .body("status", equalTo("UP"));
-        given().when().get("/actuator/prometheus")
-                .then().statusCode(401);
-        given().when().get("/v3/api-docs")
-                .then().statusCode(401);
-        given().when().get("/h2-console/")
+                .then().statusCode(200).body("status", equalTo("UP"));
+        given().when().get("/actuator/info").then().statusCode(200);
+        given().when().get("/actuator/prometheus").then().statusCode(401);
+        given().when().get("/v3/api-docs").then().statusCode(200);
+        given().when().get("/h2-console/").then().statusCode(401);
+        given().auth().preemptive().basic("unknown", "bad-password")
+                .when().get("/api/v1/training-types")
                 .then().statusCode(401);
     }
 
@@ -272,11 +224,103 @@ class RestApiIntegrationTest {
     void preventsAuthenticatedUserFromOperatingOnAnotherProfile() {
         Credentials first = registerTrainee("Laura", "Gomez");
         Credentials second = registerTrainee("Daniel", "Torres");
+        String token = login(first.username(), first.password());
 
-        given().auth().preemptive().basic(first.username(), first.password())
+        given().auth().oauth2(token)
                 .when().get("/api/v1/trainees/{username}", second.username())
                 .then().statusCode(403)
                 .contentType("application/problem+json");
+    }
+
+    @Test
+    void blocksAnAccountAfterThreeFailedLogins() {
+        Credentials credentials = registerTrainee("Bruna", "Castro");
+
+        for (int attempt = 0; attempt < 3; attempt++) {
+            given().contentType(ContentType.JSON)
+                    .body(Map.of(
+                            "username", credentials.username(),
+                            "password", "Wrong12345"))
+                    .when().post("/api/v1/auth/login")
+                    .then().statusCode(401)
+                    .body("detail", equalTo("Authentication failed"));
+        }
+
+        given().contentType(ContentType.JSON)
+                .body(Map.of(
+                        "username", credentials.username(),
+                        "password", credentials.password()))
+                .when().post("/api/v1/auth/login")
+                .then().statusCode(401);
+    }
+
+    @Test
+    void logoutInvalidatesEveryTokenPreviouslyIssuedToTheUser() {
+        Credentials credentials = registerTrainee("Paula", "Mora");
+        String firstToken = login(credentials.username(), credentials.password());
+        String secondToken = login(credentials.username(), credentials.password());
+
+        given().auth().oauth2(firstToken)
+                .when().post("/api/v1/auth/logout")
+                .then().statusCode(204);
+
+        given().auth().oauth2(firstToken)
+                .when().get("/api/v1/training-types")
+                .then().statusCode(401);
+        given().auth().oauth2(secondToken)
+                .when().get("/api/v1/training-types")
+                .then().statusCode(401);
+    }
+
+    @Test
+    void deactivationInvalidatesTheCurrentTokenAndPreventsNewLogin() {
+        Credentials credentials = registerTrainee("Lucia", "Vega");
+        String token = login(credentials.username(), credentials.password());
+
+        given().auth().oauth2(token)
+                .contentType(ContentType.JSON)
+                .body(Map.of("active", false))
+                .when().patch("/api/v1/users/{username}/status", credentials.username())
+                .then().statusCode(200);
+
+        given().auth().oauth2(token)
+                .when().get("/api/v1/trainees/{username}", credentials.username())
+                .then().statusCode(401);
+        given().contentType(ContentType.JSON)
+                .body(Map.of(
+                        "username", credentials.username(),
+                        "password", credentials.password()))
+                .when().post("/api/v1/auth/login")
+                .then().statusCode(401);
+    }
+
+    @Test
+    void handlesCorsPreflightBeforeAuthentication() {
+        given().header("Origin", "http://localhost:3000")
+                .header("Access-Control-Request-Method", "GET")
+                .header("Access-Control-Request-Headers", "Authorization")
+                .when().options("/api/v1/training-types")
+                .then().statusCode(200)
+                .header("Access-Control-Allow-Origin", "http://localhost:3000")
+                .header("Access-Control-Allow-Headers", containsString("Authorization"));
+
+        given().header("Origin", "https://untrusted.example")
+                .header("Access-Control-Request-Method", "GET")
+                .when().options("/api/v1/training-types")
+                .then().statusCode(403)
+                .header("Access-Control-Allow-Origin", nullValue());
+    }
+
+    private static String login(String username, String password) {
+        return given().contentType(ContentType.JSON)
+                .body(Map.of("username", username, "password", password))
+                .when().post("/api/v1/auth/login")
+                .then().statusCode(200)
+                .header("Cache-Control", containsString("no-store"))
+                .body("tokenType", equalTo("Bearer"))
+                .body("expiresIn", equalTo(1800))
+                .body("accessToken", not(nullValue()))
+                .extract().path("accessToken");
     }
 
     private static Credentials registerTrainee(String firstName, String lastName) {

@@ -16,7 +16,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/v1/training-types")
 @Tag(name = "Training Types")
-@SecurityRequirement(name = "basicAuth")
+@SecurityRequirement(name = "bearerAuth")
 public class TrainingTypeController {
 
     private final TrainingTypeService trainingTypeService;
