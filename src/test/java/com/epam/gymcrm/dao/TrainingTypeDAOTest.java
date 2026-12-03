@@ -2,7 +2,6 @@ package com.epam.gymcrm.dao;
 
 import com.epam.gymcrm.model.TrainingType;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,7 +18,6 @@ class TrainingTypeDAOTest {
 
     private final TrainingTypeDAO trainingTypeDAO;
 
-    @Autowired
     TrainingTypeDAOTest(TrainingTypeDAO trainingTypeDAO) {
         this.trainingTypeDAO = trainingTypeDAO;
     }

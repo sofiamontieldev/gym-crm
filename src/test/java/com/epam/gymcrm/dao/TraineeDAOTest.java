@@ -7,7 +7,6 @@ import com.epam.gymcrm.model.User;
 import org.hibernate.Session;
 import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,7 +29,6 @@ class TraineeDAOTest {
     private final TrainerDAO trainerDAO;
     private final TrainingTypeDAO trainingTypeDAO;
 
-    @Autowired
     TraineeDAOTest(
             SessionFactory sessionFactory,
             TraineeDAO traineeDAO,

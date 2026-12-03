@@ -9,7 +9,6 @@ import com.epam.gymcrm.facade.GymCrmFacade;
 import com.epam.gymcrm.model.Trainee;
 import com.epam.gymcrm.model.Trainer;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
@@ -37,7 +36,6 @@ class ServiceIntegrationTest {
     private final TraineeService traineeService;
     private final TrainerService trainerService;
 
-    @Autowired
     ServiceIntegrationTest(
             GymCrmFacade facade,
             PlatformTransactionManager transactionManager,

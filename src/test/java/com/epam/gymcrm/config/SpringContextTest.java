@@ -3,7 +3,6 @@ package com.epam.gymcrm.config;
 import com.epam.gymcrm.facade.GymCrmFacade;
 import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
@@ -25,7 +24,6 @@ class SpringContextTest {
     private final DataSource dataSource;
     private final JdbcTemplate jdbcTemplate;
 
-    @Autowired
     SpringContextTest(
             GymCrmFacade facade,
             SessionFactory sessionFactory,
