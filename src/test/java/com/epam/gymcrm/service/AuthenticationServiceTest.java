@@ -9,12 +9,17 @@ import com.epam.gymcrm.exception.AuthenticationException;
 import com.epam.gymcrm.model.User;
 import com.epam.gymcrm.model.UserRole;
 import com.epam.gymcrm.monitoring.GymMetrics;
+import com.epam.gymcrm.security.JwtToken;
+import com.epam.gymcrm.security.JwtTokenService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 
 import java.util.Optional;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -32,13 +37,69 @@ class AuthenticationServiceTest {
     private AuthenticationService authenticationService;
     private BCryptPasswordEncoder passwordEncoder;
     private GymMetrics gymMetrics;
+    private JwtTokenService jwtTokenService;
+    private Clock clock;
 
     @BeforeEach
     void setUp() {
         userDAO = mock(UserDAO.class);
         passwordEncoder = new BCryptPasswordEncoder();
         gymMetrics = mock(GymMetrics.class);
-        authenticationService = new AuthenticationService(userDAO, passwordEncoder, gymMetrics);
+        jwtTokenService = mock(JwtTokenService.class);
+        clock = Clock.fixed(Instant.parse("2026-11-05T12:00:00Z"), ZoneOffset.UTC);
+        authenticationService = new AuthenticationService(
+                userDAO, passwordEncoder, gymMetrics, jwtTokenService, clock);
+    }
+
+    @Test
+    void issuesTokenAndClearsFailuresAfterSuccessfulLogin() {
+        User user = user(true);
+        user.registerFailedLogin(clock.instant(), 3, java.time.Duration.ofMinutes(5));
+        JwtToken token = new JwtToken("signed-token", 1800);
+        when(userDAO.findByUsernameForUpdate("Valentina.Rojas")).thenReturn(Optional.of(user));
+        when(jwtTokenService.issue(user)).thenReturn(token);
+
+        assertSame(token, authenticationService.login("Valentina.Rojas", "Abc1234567"));
+        assertEquals(0, user.getFailedLoginAttempts());
+        assertEquals(null, user.getBlockedUntil());
+    }
+
+    @Test
+    void blocksThirdFailedLoginForExactlyFiveMinutes() {
+        User user = user(true);
+        when(userDAO.findByUsernameForUpdate("Valentina.Rojas")).thenReturn(Optional.of(user));
+
+        for (int attempt = 0; attempt < 3; attempt++) {
+            assertThrows(AuthenticationException.class,
+                    () -> authenticationService.login("Valentina.Rojas", "Wrong12345"));
+        }
+
+        assertEquals(3, user.getFailedLoginAttempts());
+        assertEquals(Instant.parse("2026-11-05T12:05:00Z"), user.getBlockedUntil());
+        assertThrows(AuthenticationException.class,
+                () -> authenticationService.login("Valentina.Rojas", "Abc1234567"));
+
+        AuthenticationService afterLock = new AuthenticationService(
+                userDAO,
+                passwordEncoder,
+                gymMetrics,
+                jwtTokenService,
+                Clock.fixed(Instant.parse("2026-11-05T12:05:00Z"), ZoneOffset.UTC));
+        JwtToken token = new JwtToken("new-token", 1800);
+        when(jwtTokenService.issue(user)).thenReturn(token);
+
+        assertSame(token, afterLock.login("Valentina.Rojas", "Abc1234567"));
+        assertEquals(0, user.getFailedLoginAttempts());
+    }
+
+    @Test
+    void logoutRevokesEveryPreviouslyIssuedTokenVersion() {
+        User user = user(true);
+        when(userDAO.findByUsernameForUpdate("Valentina.Rojas")).thenReturn(Optional.of(user));
+
+        authenticationService.logout("Valentina.Rojas");
+
+        assertEquals(1L, user.getSecurityVersion());
     }
 
     @Test

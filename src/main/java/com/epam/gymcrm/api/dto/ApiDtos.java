@@ -30,6 +30,17 @@ public final class ApiDtos {
     public record CredentialsResponse(String username, String password) {
     }
 
+    public record LoginRequest(
+            @NotBlank String username,
+            @NotBlank String password) {
+    }
+
+    public record TokenResponse(
+            String accessToken,
+            String tokenType,
+            long expiresIn) {
+    }
+
     public record PasswordChangeRequest(
             @NotBlank String username,
             @NotBlank String oldPassword,

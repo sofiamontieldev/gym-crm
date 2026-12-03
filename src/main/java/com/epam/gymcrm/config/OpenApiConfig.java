@@ -12,8 +12,9 @@ import org.springframework.context.annotation.Configuration;
         version = "v1",
         description = "REST API for trainee, trainer and training management"))
 @SecurityScheme(
-        name = "basicAuth",
+        name = "bearerAuth",
         type = SecuritySchemeType.HTTP,
-        scheme = "basic")
+        scheme = "bearer",
+        bearerFormat = "JWT")
 public class OpenApiConfig {
 }
