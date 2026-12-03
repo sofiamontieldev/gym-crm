@@ -7,10 +7,14 @@ import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 
+import java.time.Duration;
+import java.time.Instant;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 class UserTest {
 
@@ -58,7 +62,25 @@ class UserTest {
         user.changePassword("NewPass123");
 
         assertEquals("NewPass123", user.getPasswordHash());
+        assertEquals(1L, user.getSecurityVersion());
         assertThrows(IllegalArgumentException.class, () -> user.changePassword(" "));
+    }
+
+    @Test
+    void tracksFailedLoginsAndClearsAnExpiredLock() {
+        User user = createUser();
+        Instant now = Instant.parse("2026-11-05T12:00:00Z");
+
+        assertFalse(user.registerFailedLogin(now, 3, Duration.ofMinutes(5)));
+        assertFalse(user.registerFailedLogin(now, 3, Duration.ofMinutes(5)));
+        assertTrue(user.registerFailedLogin(now, 3, Duration.ofMinutes(5)));
+        assertTrue(user.isLoginBlocked(now.plusSeconds(299)));
+        assertFalse(user.isLoginBlocked(now.plusSeconds(300)));
+
+        user.resetExpiredLoginBlock(now.plusSeconds(300));
+
+        assertEquals(0, user.getFailedLoginAttempts());
+        assertNull(user.getBlockedUntil());
     }
 
     @Test

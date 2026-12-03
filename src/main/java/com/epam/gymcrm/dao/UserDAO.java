@@ -1,6 +1,7 @@
 package com.epam.gymcrm.dao;
 
 import com.epam.gymcrm.model.User;
+import jakarta.persistence.LockModeType;
 import org.hibernate.SessionFactory;
 import org.springframework.stereotype.Repository;
 
@@ -21,6 +22,16 @@ public class UserDAO {
                         "from User user where user.username = :username",
                         User.class)
                 .setParameter("username", username)
+                .uniqueResultOptional();
+    }
+
+    public Optional<User> findByUsernameForUpdate(String username) {
+        return sessionFactory.getCurrentSession()
+                .createSelectionQuery(
+                        "from User user where user.username = :username",
+                        User.class)
+                .setParameter("username", username)
+                .setLockMode(LockModeType.PESSIMISTIC_WRITE)
                 .uniqueResultOptional();
     }
 
