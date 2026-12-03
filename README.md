@@ -1,6 +1,6 @@
 # Gym CRM REST API
 
-Spring Boot REST API for managing trainee profiles, trainer profiles and trainings. It includes HTTP Basic authentication, environment-specific database profiles, Actuator health indicators, Prometheus metrics, correlated request logging and automated coverage verification.
+Spring Boot REST API for managing trainee profiles, trainer profiles and trainings. It includes JWT Bearer authentication, environment-specific database profiles, Actuator health indicators, Prometheus metrics, correlated request logging and automated coverage verification.
 
 ## Technology stack
 
@@ -57,7 +57,7 @@ Wait until the logs report that the `dev` profile is active and contain `Started
 
 ### 3. Register the first user
 
-Only trainee and trainer registration are public. Register an account before opening Swagger, Actuator or the H2 console because those resources require authentication.
+Trainee and trainer registration are public. Register an account to obtain the generated credentials used by the public login endpoint. Swagger UI, OpenAPI, `/actuator/health` and `/actuator/info` are also public operational endpoints.
 
 PowerShell example:
 
@@ -72,32 +72,41 @@ $trainee = Invoke-RestMethod `
     dateOfBirth = "1990-01-15"
     address = "Bogota"
   } | ConvertTo-Json)
-
-$trainee
 ```
 
-The response contains a generated username and a 10-character password. Copy both values because the plain-text password is returned only at registration. A trainer can be registered through `POST /api/v1/trainers` using one of these specializations: `FITNESS`, `YOGA`, `ZUMBA`, `STRETCHING` or `RESISTANCE`.
+The response in `$trainee` contains the generated username and a 10-character password returned only at registration. Keep it for the login step. Trainer registration at `POST /api/v1/trainers` accepts `FITNESS`, `YOGA`, `ZUMBA`, `STRETCHING` or `RESISTANCE` as the specialization.
 
 ### 4. Verify authentication and health
 
-Replace the example credentials with the values returned by registration:
+Use the credentials returned by registration in the same PowerShell session. Login returns a JWT valid for 30 minutes by default.
 
 ```powershell
-curl.exe --user "Review.User:generatedPassword" `
-  "http://localhost:8080/api/v1/auth/login"
+$login = Invoke-RestMethod `
+  -Method Post `
+  -Uri "http://localhost:8080/api/v1/auth/login" `
+  -ContentType "application/json" `
+  -Body (@{
+    username = $trainee.username
+    password = $trainee.password
+  } | ConvertTo-Json)
 
-curl.exe --user "Review.User:generatedPassword" `
-  "http://localhost:8080/actuator/health"
+$headers = @{ Authorization = "Bearer $($login.accessToken)" }
+
+Invoke-RestMethod `
+  -Uri "http://localhost:8080/api/v1/training-types" `
+  -Headers $headers
+
+Invoke-RestMethod -Uri "http://localhost:8080/actuator/health"
 ```
 
-Login should return `{"message":"Authenticated"}` and health should report `"status":"UP"`.
+Login returns `accessToken`, `tokenType` (`Bearer`) and `expiresIn` (seconds). Health should report `"status":"UP"` without authentication.
 
 ### 5. Open Swagger
 
 - Swagger UI: `http://localhost:8080/swagger-ui.html`
 - OpenAPI JSON: `http://localhost:8080/v3/api-docs`
 
-The browser will request HTTP Basic credentials. Enter the generated application credentials. In Swagger UI, select **Authorize** and use the same values for protected operations.
+Swagger is public. In Swagger UI, select **Authorize** and enter the JWT returned by login to call protected operations.
 
 ## Spring profiles and databases
 
@@ -120,7 +129,7 @@ With the `dev` profile running, open:
 http://localhost:8080/h2-console
 ```
 
-First authenticate with the generated application credentials if the browser requests them. Then enter these values in the H2 form:
+The H2 console is not part of the public allowlist. Use the API or an external database client for normal review. If temporarily enabled for local diagnostics, enter these values in the H2 form:
 
 | H2 field | Value |
 |---|---|
@@ -135,7 +144,7 @@ The JDBC URL must match exactly. Because `dev` uses `create-drop`, all developme
 
 The `prod` profile uses a persistent H2 file database. It does not require an external database installation, creates missing tables with `spring.jpa.hibernate.ddl-auto=update` and preserves data between executions. The generated database files are stored under `data/`, which is excluded from Git.
 
-Build and start it with PowerShell:
+Build the JAR with `mvn clean verify` and set `GYM_JWT_SECRET` in the environment of the Java process. For a first local run, generate a key as described under [JWT signing key](#jwt-signing-key) and assign `$env:GYM_JWT_SECRET = $gymJwtSecret` in the same PowerShell session. For a deployed instance, supply its existing key through the deployment environment.
 
 ```powershell
 $env:SPRING_PROFILES_ACTIVE = "prod"
@@ -147,15 +156,38 @@ In Bash, run `export SPRING_PROFILES_ACTIVE=prod` before starting the JAR.
 
 ## Authentication and authorization
 
-The application is stateless and uses HTTP Basic authentication.
+The application is stateless and uses signed JWT Bearer authentication.
 
-- `POST /api/v1/trainees` and `POST /api/v1/trainers` are public.
+- `POST /api/v1/trainees`, `POST /api/v1/trainers` and `POST /api/v1/auth/login` are public.
 - `/actuator/health` and `/actuator/info` are public for container orchestration.
-- Every other API, Swagger, H2 and Actuator request is protected.
+- Swagger UI and `/v3/api-docs/**` are public; every other API, H2 and Actuator request is protected.
 - Credentials are checked against the stored username and BCrypt password hash.
+- A JWT expires after 30 minutes by default. Password changes, account deactivation and logout invalidate all tokens previously issued to that user.
+- Three consecutive failed login attempts block login for five minutes. Authentication errors never disclose whether the username exists, is inactive or is blocked.
+- CORS uses an explicit origin allowlist configured with `GYM_CORS_ALLOWED_ORIGINS`; production must not use `*`.
 - Profile operations require the authenticated user to match the target `{username}`.
-- An inactive user cannot perform normal operations but can reactivate their own account.
+- An inactive user cannot log in or use an already issued token.
 - Registration responses use `Cache-Control: no-store` because they contain the one-time plain-text password.
+
+### JWT signing key
+
+Docker and the standalone `prod` profile require a private `GYM_JWT_SECRET` to sign and verify HS256 tokens. Generate it once per installation. Run this PowerShell block to store 32 random bytes, encoded as Base64, in `$gymJwtSecret`. The `dev` and `test` profiles supply their own local settings.
+
+```powershell
+function New-GymSecret {
+    $bytes = [byte[]]::new(32)
+    $generator = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try {
+        $generator.GetBytes($bytes)
+    } finally {
+        $generator.Dispose()
+    }
+    [Convert]::ToBase64String($bytes)
+}
+$gymJwtSecret = New-GymSecret
+```
+
+Keep the installation's secret across restarts. Changing it invalidates previously issued tokens. CRM configures the issuer, audience and lifetime with `gym.security.jwt.issuer`, `gym.security.jwt.audience` and `gym.security.jwt.ttl`.
 
 ## Main endpoints
 
@@ -163,8 +195,9 @@ The application is stateless and uses HTTP Basic authentication.
 |---|---|---|---|
 | `POST` | `/api/v1/trainees` | Public | Register a trainee and return credentials |
 | `POST` | `/api/v1/trainers` | Public | Register a trainer and return credentials |
-| `GET` | `/api/v1/auth/login` | Authenticated user | Validate credentials and active status |
+| `POST` | `/api/v1/auth/login` | Public | Exchange username and password for a JWT |
 | `PUT` | `/api/v1/auth/password` | Active account owner | Change the authenticated user's password |
+| `POST` | `/api/v1/auth/logout` | Active account owner | Invalidate all JWTs issued to the user |
 | `GET` | `/api/v1/trainees/{username}` | Active account owner | Get a trainee profile |
 | `PUT` | `/api/v1/trainees/{username}` | Active account owner | Update a trainee profile |
 | `DELETE` | `/api/v1/trainees/{username}` | Active account owner | Delete a trainee and their trainings |
@@ -203,11 +236,11 @@ An authenticated health response should include both custom components with stat
 | `gym_trainings_created_total` | `type=<training type>` | A training is created |
 | `gym_password_changes_total` | `role=trainee|trainer` | A password is changed successfully |
 
-Counters appear after their corresponding event occurs. Query the Prometheus endpoint with:
+Counters appear after their corresponding event occurs. Use the Bearer headers from the login example to query Prometheus.
 
 ```powershell
-curl.exe --silent --user "Review.User:generatedPassword" `
-  "http://localhost:8080/actuator/prometheus" |
+$metrics = Invoke-RestMethod -Uri "http://localhost:8080/actuator/prometheus" -Headers $headers
+$metrics -split '\r?\n' |
   Select-String "gym_profile_registrations|gym_trainings_created|gym_password_changes"
 ```
 
@@ -235,7 +268,7 @@ REST controllers -> Services -> Hibernate DAOs -> Profile database
 REST reports endpoint -> ReportsClient -> gym-reports
 ```
 
-- Spring dependencies use constructor injection.
+- Use a single, unannotated constructor for dependency injection in Spring components. Integration tests follow the same convention through [junit-platform.properties](src/test/resources/junit-platform.properties).
 - Controllers expose DTOs instead of Hibernate entities.
 - Services own transactions and business rules.
 - DAOs contain persistence queries.
@@ -305,15 +338,37 @@ cd C:\path\to\epam-sp\gym-crm
 Replace `C:\path\to` with the location where the repositories were downloaded.
 Before continuing, the PowerShell prompt should end in `\gym-crm`.
 
-Copy the example environment file. This command is needed only the first time:
+Run the [JWT signing key](#jwt-signing-key) block in the same PowerShell session, then run the block below. On first use it creates a Git-ignored `.env` with a separate random password for each database account. The MongoDB password uses URL-safe characters because it also appears in the connection URI. On an existing installation the block fills an empty or missing signing key and preserves existing credentials.
 
 ```powershell
-Copy-Item .env.example .env
+$envFile = Join-Path $PWD.Path '.env'
+if (Test-Path -LiteralPath $envFile) {
+    $settings = @(Get-Content -LiteralPath $envFile)
+} else {
+    $mongoPassword = (New-GymSecret).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+    $settings = @(
+        'MYSQL_DATABASE=gymcrm'
+        'MYSQL_USER=gymcrm'
+        "MYSQL_PASSWORD=$(New-GymSecret)"
+        "MYSQL_ROOT_PASSWORD=$(New-GymSecret)"
+        'MONGO_ROOT_USER=gymroot'
+        "MONGO_ROOT_PASSWORD=$mongoPassword"
+        'GYM_CORS_ALLOWED_ORIGINS=http://localhost:3000'
+    )
+}
+$keySetting = '^\s*GYM_JWT_SECRET\s*=\s*'
+if (-not ($settings -match ($keySetting + '\S'))) {
+    if ([string]::IsNullOrWhiteSpace($gymJwtSecret)) {
+        throw 'Generate the signing key in this PowerShell session first.'
+    }
+    $settings = @($settings -notmatch $keySetting) + "GYM_JWT_SECRET=$gymJwtSecret"
+    [IO.File]::WriteAllLines($envFile, [string[]]$settings)
+}
 ```
 
-The new `.env` file provides the local usernames, passwords and database names
-used by Docker Compose. The included values are only for this local academic
-project. The `.env` file is ignored by Git and must not be committed.
+Keep the database credentials that initialized existing Docker volumes. To enable a local browser client on an older installation, set `GYM_CORS_ALLOWED_ORIGINS=http://localhost:3000` in `.env`, adjusting the origin to match the client.
+
+To rotate a shared signing key, clear the entry to `GYM_JWT_SECRET=`, generate a new key and run the setup block again. Run `docker compose up -d main` and log in again. If your shell supplies `GYM_JWT_SECRET`, update it there because Compose gives shell values precedence over `.env`.
 
 ### 4. Build and start the five containers
 
@@ -366,7 +421,7 @@ The available addresses are:
 | MongoDB from Windows | `localhost:27018` |
 
 The ActiveMQ console uses `admin` as both username and password in this local
-setup. Protected Main endpoints and Swagger operations require an application
+setup. Protected Main endpoints require a Bearer JWT obtained with an application
 user created through `POST /api/v1/trainees` or `POST /api/v1/trainers`, as
 explained in the Quick start section.
 
@@ -440,7 +495,7 @@ mvn spring-boot:run "-Dspring-boot.run.profiles=dev"
 
 ### `401 Unauthorized`
 
-Register a trainee or trainer first, then use the generated credentials with HTTP Basic authentication.
+Register a trainee or trainer, send the generated credentials as JSON to `POST /api/v1/auth/login`, and use the returned token as `Authorization: Bearer <token>`. Basic authentication is intentionally rejected.
 
 ### H2 shows no tables
 
