@@ -5,6 +5,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.epam.gymcrm.dao.TraineeDAO;
 import com.epam.gymcrm.dao.TrainerDAO;
+import com.epam.gymcrm.integration.reports.TrainerWorkloadEventEmitter;
 import com.epam.gymcrm.model.Trainee;
 import com.epam.gymcrm.model.Trainer;
 import com.epam.gymcrm.model.TrainingType;
@@ -60,7 +61,8 @@ class TraineeServiceTest {
                 passwordGenerator,
                 usernameGenerator,
                 passwordEncoder,
-                gymMetrics);
+                gymMetrics,
+                mock(TrainerWorkloadEventEmitter.class));
     }
 
     @Test

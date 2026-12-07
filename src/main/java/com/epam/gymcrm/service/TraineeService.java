@@ -4,6 +4,7 @@ import com.epam.gymcrm.dao.TraineeDAO;
 import com.epam.gymcrm.dao.TrainerDAO;
 import com.epam.gymcrm.exception.AuthenticationException;
 import com.epam.gymcrm.exception.ResourceNotFoundException;
+import com.epam.gymcrm.integration.reports.TrainerWorkloadEventEmitter;
 import com.epam.gymcrm.model.Trainee;
 import com.epam.gymcrm.model.Trainer;
 import com.epam.gymcrm.model.User;
@@ -13,6 +14,7 @@ import com.epam.gymcrm.monitoring.GymMetrics;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
@@ -35,6 +37,7 @@ public class TraineeService {
     private final UsernameGenerator usernameGenerator;
     private final PasswordEncoder passwordEncoder;
     private final GymMetrics gymMetrics;
+    private final TrainerWorkloadEventEmitter workloadEventEmitter;
 
     public TraineeService(
             TraineeDAO traineeDAO,
@@ -43,7 +46,8 @@ public class TraineeService {
             PasswordGenerator passwordGenerator,
             UsernameGenerator usernameGenerator,
             PasswordEncoder passwordEncoder,
-            GymMetrics gymMetrics) {
+            GymMetrics gymMetrics,
+            TrainerWorkloadEventEmitter workloadEventEmitter) {
 
         this.traineeDAO = traineeDAO;
         this.trainerDAO = trainerDAO;
@@ -52,6 +56,7 @@ public class TraineeService {
         this.usernameGenerator = usernameGenerator;
         this.passwordEncoder = passwordEncoder;
         this.gymMetrics = gymMetrics;
+        this.workloadEventEmitter = workloadEventEmitter;
     }
 
     @Transactional
@@ -171,17 +176,21 @@ public class TraineeService {
         log.info("Trainee deactivated for username {}", username);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void deleteTrainee(String username, String password) {
-        Trainee trainee = requireAuthenticatedTrainee(username, password);
-        traineeDAO.delete(trainee);
-        log.info("Trainee deleted for username {}", username);
+        deleteTrainee(requireAuthenticatedTrainee(username, password));
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void deleteTrainee(String username) {
-        traineeDAO.delete(findTrainee(username));
-        log.info("Trainee deleted for username {}", username);
+        deleteTrainee(findTrainee(username));
+    }
+
+    private void deleteTrainee(Trainee trainee) {
+        traineeDAO.lockForUpdates(trainee);
+        workloadEventEmitter.agendaTraineeDeleted(trainee);
+        traineeDAO.delete(trainee);
+        log.info("Trainee deleted id={}", trainee.getId());
     }
 
     @Transactional(readOnly = true)

@@ -2,6 +2,7 @@ package com.epam.gymcrm.integration.reports;
 
 import com.epam.gymcrm.exception.ReportsUnavailableException;
 import com.epam.gymcrm.exception.ResourceNotFoundException;
+import com.epam.gymcrm.integration.workload.WorkloadReader;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.stereotype.Component;
@@ -10,7 +11,7 @@ import org.springframework.web.client.RestClientException;
 
 @Component
 @ConditionalOnProperty(name = "gym.integrations.reports.enabled", havingValue = "true")
-public class ReportsClient {
+public class ReportsClient implements WorkloadReader {
 
     private final RestClient restClient;
 
@@ -18,6 +19,7 @@ public class ReportsClient {
         this.restClient = reportsRestClient;
     }
 
+    @Override
     public TrainerWorkloadResponse findWorkload(
             String trainerUsername,
             Integer year,

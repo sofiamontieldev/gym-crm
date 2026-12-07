@@ -1,6 +1,7 @@
 package com.epam.gymcrm.dao;
 
 import com.epam.gymcrm.model.Trainee;
+import jakarta.persistence.LockModeType;
 import com.epam.gymcrm.model.Trainer;
 import org.hibernate.Session;
 import org.hibernate.SessionFactory;
@@ -75,13 +76,13 @@ public class TraineeDAO {
                 .getResultList();
     }
 
-    public void deleteById(Long id) {
-        findById(id).ifPresent(sessionFactory.getCurrentSession()::remove);
-    }
-
     public void delete(Trainee trainee) {
         Objects.requireNonNull(trainee, "trainee must not be null");
         sessionFactory.getCurrentSession().remove(trainee);
+    }
+
+    public void lockForUpdates(Trainee trainee) {
+        sessionFactory.getCurrentSession().lock(trainee, LockModeType.PESSIMISTIC_WRITE);
     }
 
     public void replaceTrainers(Trainee trainee, Collection<Trainer> trainers) {

@@ -14,6 +14,7 @@ import com.epam.gymcrm.monitoring.GymMetrics;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
@@ -50,7 +51,7 @@ public class TrainingService {
         this.workloadEventEmitter = workloadEventEmitter;
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Training createTraining(
             String authUsername,
             String authPassword,
@@ -63,6 +64,7 @@ public class TrainingService {
 
         authenticationService.authenticate(authUsername, authPassword);
         Trainee trainee = findTrainee(traineeUsername);
+        traineeDAO.lockForUpdates(trainee);
         Trainer trainer = findTrainer(trainerUsername);
         TrainingType trainingType = findTrainingType(trainingTypeName);
 
@@ -75,6 +77,7 @@ public class TrainingService {
                 trainingDuration);
 
         trainingDAO.save(training);
+        workloadEventEmitter.agendaTrainingAdded(training);
         workloadEventEmitter.trainingAdded(trainer, trainingDate, trainingDuration);
         gymMetrics.trainingCreated(training.getTrainingType().getName());
         log.info(
@@ -85,7 +88,7 @@ public class TrainingService {
         return training;
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Training createTraining(
             String traineeUsername,
             String trainerUsername,
@@ -94,6 +97,7 @@ public class TrainingService {
             int trainingDuration) {
 
         Trainee trainee = findTrainee(traineeUsername);
+        traineeDAO.lockForUpdates(trainee);
         Trainer trainer = findTrainer(trainerUsername);
         Training training = new Training(
                 trainee,
@@ -103,6 +107,7 @@ public class TrainingService {
                 trainingDate,
                 trainingDuration);
         trainingDAO.save(training);
+        workloadEventEmitter.agendaTrainingAdded(training);
         workloadEventEmitter.trainingAdded(trainer, trainingDate, trainingDuration);
         gymMetrics.trainingCreated(training.getTrainingType().getName());
         log.info("Training created with id {} for trainee {} and trainer {}",
