@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -61,7 +62,7 @@ class AuthenticationServiceTest {
 
         assertSame(token, authenticationService.login("Valentina.Rojas", "Abc1234567"));
         assertEquals(0, user.getFailedLoginAttempts());
-        assertEquals(null, user.getBlockedUntil());
+        assertNull(user.getBlockedUntil());
     }
 
     @Test
@@ -95,10 +96,11 @@ class AuthenticationServiceTest {
     @Test
     void logoutRevokesEveryPreviouslyIssuedTokenVersion() {
         User user = user(true);
-        when(userDAO.findByUsernameForUpdate("Valentina.Rojas")).thenReturn(Optional.of(user));
+        when(userDAO.findByIdForUpdate(user.getId())).thenReturn(Optional.of(user));
 
-        authenticationService.logout("Valentina.Rojas");
+        authenticationService.logout(user.getId());
 
+        verify(userDAO).findByIdForUpdate(user.getId());
         assertEquals(1L, user.getSecurityVersion());
     }
 
@@ -192,6 +194,7 @@ class AuthenticationServiceTest {
 
     private static User user(boolean active) {
         return new User.Builder()
+                .setId(42L)
                 .setFirstName("Valentina")
                 .setLastName("Rojas")
                 .setUsername("Valentina.Rojas")

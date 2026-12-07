@@ -2,6 +2,8 @@ package com.epam.gymcrm.dao;
 
 import com.epam.gymcrm.model.User;
 import com.epam.gymcrm.model.UserRole;
+import jakarta.inject.Inject;
+import jakarta.persistence.LockModeType;
 import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -20,6 +22,7 @@ class UserDAOTest {
     private final SessionFactory sessionFactory;
     private final UserDAO userDAO;
 
+    @Inject
     UserDAOTest(SessionFactory sessionFactory, UserDAO userDAO) {
         this.sessionFactory = sessionFactory;
         this.userDAO = userDAO;
@@ -27,7 +30,7 @@ class UserDAOTest {
 
     @Test
     void findsExistingUserByUsername() {
-        User user = user("Alicia", "Torres", "Alicia.Torres");
+        User user = sampleUser();
         sessionFactory.getCurrentSession().persist(user);
 
         User found = userDAO.findByUsername("Alicia.Torres").orElseThrow();
@@ -42,11 +45,26 @@ class UserDAOTest {
         assertFalse(userDAO.existsByUsername("Usuario.Inexistente"));
     }
 
-    private static User user(String firstName, String lastName, String username) {
+    @Test
+    void findsByIdAndAcquiresWriteLockForUpdates() {
+        User user = sampleUser();
+        var session = sessionFactory.getCurrentSession();
+        session.persist(user);
+        session.flush();
+        session.clear();
+
+        assertEquals(user.getUsername(), userDAO.findById(user.getId()).orElseThrow().getUsername());
+        User lockedUser = userDAO.findByIdForUpdate(user.getId()).orElseThrow();
+        assertEquals(LockModeType.PESSIMISTIC_WRITE, session.getLockMode(lockedUser));
+        assertTrue(userDAO.findById(Long.MAX_VALUE).isEmpty());
+        assertTrue(userDAO.findByIdForUpdate(Long.MAX_VALUE).isEmpty());
+    }
+
+    private static User sampleUser() {
         return new User.Builder()
-                .setFirstName(firstName)
-                .setLastName(lastName)
-                .setUsername(username)
+                .setFirstName("Alicia")
+                .setLastName("Torres")
+                .setUsername("Alicia.Torres")
                 .setPassword("Abc1234567")
                 .setRole(UserRole.TRAINEE)
                 .setActive(true)

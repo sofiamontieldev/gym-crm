@@ -1,15 +1,22 @@
 package com.epam.gymcrm.api;
 
+import com.epam.gymcrm.model.Trainee;
+import com.epam.gymcrm.model.User;
 import io.restassured.RestAssured;
 import io.restassured.http.ContentType;
 import io.restassured.response.Response;
+import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 
@@ -19,6 +26,8 @@ import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.nullValue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
@@ -26,9 +35,15 @@ import static org.hamcrest.Matchers.nullValue;
 class RestApiIntegrationTest {
 
     private final int port;
+    private final SessionFactory sessionFactory;
+    private final JwtDecoder jwtDecoder;
 
-    RestApiIntegrationTest(@LocalServerPort int port) {
+    @Autowired
+    RestApiIntegrationTest(
+            @LocalServerPort int port, SessionFactory sessionFactory, JwtDecoder jwtDecoder) {
         this.port = port;
+        this.sessionFactory = sessionFactory;
+        this.jwtDecoder = jwtDecoder;
     }
 
     @BeforeEach
@@ -77,6 +92,11 @@ class RestApiIntegrationTest {
                 .body("status", equalTo("UP"))
                 .body("components.gymDatabase.status", equalTo("UP"))
                 .body("components.trainingCatalog.status", equalTo("UP"));
+
+        given().auth().oauth2(trainerToken)
+                .when().get("/actuator")
+                .then().statusCode(200)
+                .body("_links.health", not(nullValue()));
 
         given().auth().oauth2(traineeToken)
                 .when().get("/actuator/prometheus")
@@ -189,11 +209,12 @@ class RestApiIntegrationTest {
                 .body("components.securitySchemes.bearerAuth.scheme", equalTo("bearer"))
                 .body("components.securitySchemes.bearerAuth.bearerFormat", equalTo("JWT"));
 
-        given().contentType(ContentType.JSON)
+        given().contentType(ContentType.JSON).header("Accept-Language", "es-CO")
                 .body(Map.of("firstName", "", "lastName", "Herrera"))
                 .when().post("/api/v1/trainees")
                 .then().statusCode(400)
                 .contentType("application/problem+json")
+                .body("detail", equalTo("firstName: must not be blank"))
                 .body("transactionId", not(nullValue()));
 
         given().contentType(ContentType.JSON)
@@ -201,7 +222,30 @@ class RestApiIntegrationTest {
                 .when().post("/api/v1/auth/login")
                 .then().statusCode(401)
                 .contentType("application/problem+json")
-                .body("detail", equalTo("Authentication failed"));
+                .body("detail", equalTo("Sign-in failed. Check your username and password and try again."));
+    }
+
+    @Test
+    void preservesHttpStatusAndAllowHeaderForMvcErrors() {
+        Credentials trainee = registerTrainee("Ines", "Lopez");
+        String token = login(trainee.username(), trainee.password());
+
+        given().auth().oauth2(token).contentType(ContentType.JSON).body("{")
+                .when().post("/api/v1/trainings")
+                .then().statusCode(400).contentType("application/problem+json");
+
+        given().auth().oauth2(token).contentType(ContentType.TEXT).body("invalid format")
+                .when().post("/api/v1/trainings")
+                .then().statusCode(415).contentType("application/problem+json");
+
+        given().auth().oauth2(token).header("X-Transaction-Id", "http-method-test")
+                .when().delete("/api/v1/trainings")
+                .then().statusCode(405).header("Allow", containsString("POST"))
+                .body("transactionId", equalTo("http-method-test"));
+
+        given().auth().oauth2(token)
+                .when().get("/api/v1/route-does-not-exist")
+                .then().statusCode(404).contentType("application/problem+json");
     }
 
     @Test
@@ -211,6 +255,19 @@ class RestApiIntegrationTest {
                 .then().statusCode(200).body("status", equalTo("UP"));
         given().when().get("/actuator/info").then().statusCode(200);
         given().when().get("/actuator/prometheus").then().statusCode(401);
+        given().header("Accept-Language", "es-CO")
+                .when().get("/actuator")
+                .then().statusCode(401)
+                .contentType("application/problem+json")
+                .header("WWW-Authenticate", equalTo("Bearer"))
+                .body("type", equalTo("/problems/authentication-required"))
+                .body("detail", equalTo("Sign in to get an access token and send it as a Bearer token."));
+        given().auth().oauth2("invalid-test-token")
+                .when().get("/actuator")
+                .then().statusCode(401)
+                .header("WWW-Authenticate", equalTo("Bearer error=\"invalid_token\""))
+                .body("type", equalTo("/problems/invalid-access-token"))
+                .body("detail", equalTo("Your access token is invalid or expired. Sign in again to get a new one."));
         given().when().get("/v3/api-docs").then().statusCode(200);
         given().when().get("/h2-console/").then().statusCode(401);
         given().auth().preemptive().basic("unknown", "bad-password")
@@ -241,7 +298,7 @@ class RestApiIntegrationTest {
                             "password", "Wrong12345"))
                     .when().post("/api/v1/auth/login")
                     .then().statusCode(401)
-                    .body("detail", equalTo("Authentication failed"));
+                    .body("detail", equalTo("Sign-in failed. Check your username and password and try again."));
         }
 
         given().contentType(ContentType.JSON)
@@ -268,6 +325,55 @@ class RestApiIntegrationTest {
         given().auth().oauth2(secondToken)
                 .when().get("/api/v1/training-types")
                 .then().statusCode(401);
+    }
+
+    @Test
+    void loginIssuesUserIdAsTokenSubject() {
+        Credentials credentials = registerTrainee("Monica", "Paz");
+        Jwt token = jwtDecoder.decode(login(credentials.username(), credentials.password()));
+        User user = sessionFactory.fromTransaction(session -> session.createSelectionQuery(
+                        "from User where username = :username", User.class)
+                .setParameter("username", credentials.username())
+                .getSingleResult());
+
+        assertEquals(user.getId().toString(), token.getSubject());
+        assertEquals("user_id", token.getClaimAsString("sub_type"));
+    }
+
+    @Test
+    void formerAccountTokenCannotAccessReplacementWithTheSameUsernameAndVersion() {
+        Credentials credentials = registerTrainee("Rosa", "Navas");
+        String formerToken = login(credentials.username(), credentials.password());
+        Jwt formerJwt = jwtDecoder.decode(formerToken);
+        Long formerId = Long.valueOf(formerJwt.getSubject());
+        User formerUser = sessionFactory.fromTransaction(session -> session.find(User.class, formerId));
+
+        given().auth().oauth2(formerToken)
+                .when().delete("/api/v1/trainees/{username}", credentials.username())
+                .then().statusCode(200);
+
+        User replacement = new User.Builder()
+                .setFirstName(formerUser.getFirstName())
+                .setLastName(formerUser.getLastName())
+                .setUsername(credentials.username())
+                .setPassword(formerUser.getPasswordHash())
+                .setRole(formerUser.getRole())
+                .setActive(true)
+                .build();
+        sessionFactory.inTransaction(session ->
+                session.persist(new Trainee(replacement, LocalDate.of(1996, 3, 4), "Bogota")));
+
+        String replacementToken = login(credentials.username(), credentials.password());
+        Jwt replacementJwt = jwtDecoder.decode(replacementToken);
+        assertNotEquals(formerJwt.getSubject(), replacementJwt.getSubject());
+        assertEquals(formerJwt.getClaims().get("ver"), replacementJwt.getClaims().get("ver"));
+
+        given().auth().oauth2(formerToken)
+                .when().get("/api/v1/trainees/{username}", credentials.username())
+                .then().statusCode(401);
+        given().auth().oauth2(replacementToken)
+                .when().get("/api/v1/trainees/{username}", credentials.username())
+                .then().statusCode(200);
     }
 
     @Test

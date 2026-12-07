@@ -20,7 +20,8 @@ import java.time.Instant;
 public class AuthenticationService {
 
     private static final Logger log = LoggerFactory.getLogger(AuthenticationService.class);
-    private static final String AUTHENTICATION_FAILED = "Authentication failed";
+    private static final String AUTHENTICATION_FAILED =
+            "Sign-in failed. Check your username and password and try again.";
     private static final int MAXIMUM_FAILED_LOGINS = 3;
     private static final Duration LOGIN_LOCK_DURATION = Duration.ofMinutes(5);
 
@@ -120,11 +121,11 @@ public class AuthenticationService {
     }
 
     @Transactional
-    public void logout(String username) {
-        User user = userDAO.findByUsernameForUpdate(username)
+    public void logout(Long userId) {
+        User user = userDAO.findByIdForUpdate(userId)
                 .orElseThrow(() -> new AuthenticationException(AUTHENTICATION_FAILED));
         user.incrementSecurityVersion();
-        log.info("SECURITY_LOGOUT username={} scope=all_tokens", username);
+        log.info("SECURITY_LOGOUT username={} scope=all_tokens", user.getUsername());
     }
 
     private static AuthenticationException rejectedAuthentication(String username) {

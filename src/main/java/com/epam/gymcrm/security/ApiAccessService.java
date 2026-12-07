@@ -12,6 +12,14 @@ public class ApiAccessService {
         authenticatedUsername(authentication);
     }
 
+    public long requireActiveUserId(Authentication authentication) {
+        if (authentication != null && authentication.isAuthenticated()
+                && authentication.getPrincipal() instanceof AuthenticatedUser user) {
+            return user.id();
+        }
+        throw new AuthenticationException("Authentication is required");
+    }
+
     public void requireActiveSelf(Authentication authentication, String username) {
         requireSelf(authentication, username);
     }

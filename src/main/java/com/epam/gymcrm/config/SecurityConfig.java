@@ -2,7 +2,6 @@ package com.epam.gymcrm.config;
 
 import com.epam.gymcrm.api.TransactionLoggingFilter;
 import com.epam.gymcrm.security.JwtUserStateValidator;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -11,18 +10,18 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplicat
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.annotation.web.configurers.HeadersConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
-import org.springframework.security.oauth2.core.OAuth2TokenValidator;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
-import org.springframework.security.oauth2.jwt.Jwt;
-import org.springframework.security.oauth2.jwt.JwtClaimValidator;
+import org.springframework.security.oauth2.jwt.JwtAudienceValidator;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.JwtValidators;
@@ -31,9 +30,11 @@ import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+import tools.jackson.databind.ObjectMapper;
 
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
@@ -47,12 +48,20 @@ import java.util.List;
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 public class SecurityConfig {
 
+    private static final URI AUTHENTICATION_REQUIRED = URI.create("/problems/authentication-required");
+    private static final URI INVALID_ACCESS_TOKEN = URI.create("/problems/invalid-access-token");
+    private static final URI ACCESS_DENIED = URI.create("/problems/access-denied");
+
     @Bean
     public SecurityFilterChain securityFilterChain(
             HttpSecurity http,
             ObjectMapper objectMapper,
             JwtAuthenticationConverter jwtAuthenticationConverter,
-            CorsConfigurationSource corsConfigurationSource) throws Exception {
+            CorsConfigurationSource corsConfigurationSource) {
+
+        AccessDeniedHandler accessDenied = (request, response, exception) ->
+                writeProblem(request, response, objectMapper, HttpStatus.FORBIDDEN, ACCESS_DENIED,
+                        "Your account lacks permission to access this resource.");
 
         http
                 .csrf(AbstractHttpConfigurer::disable)
@@ -67,6 +76,7 @@ public class SecurityConfig {
                                 "/api/v1/trainers",
                                 "/api/v1/auth/login")
                         .permitAll()
+                        .requestMatchers(HttpMethod.POST, "/internal/workload/rebuild").permitAll()
                         .requestMatchers(
                                 "/actuator/health",
                                 "/actuator/info",
@@ -75,29 +85,25 @@ public class SecurityConfig {
                                 "/v3/api-docs/**")
                         .permitAll()
                         .anyRequest().authenticated())
-                .headers(headers -> headers.frameOptions(frameOptions -> frameOptions.sameOrigin()))
+                .headers(headers -> headers.frameOptions(HeadersConfigurer.FrameOptionsConfig::sameOrigin))
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .formLogin(AbstractHttpConfigurer::disable)
                 .logout(AbstractHttpConfigurer::disable)
                 .oauth2ResourceServer(oauth2 -> oauth2
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter))
-                        .authenticationEntryPoint((request, response, exception) ->
-                                writeProblem(request, response, objectMapper,
-                                        HttpServletResponse.SC_UNAUTHORIZED,
-                                        "Unauthorized", "Authentication failed"))
-                        .accessDeniedHandler((request, response, exception) ->
-                                writeProblem(request, response, objectMapper,
-                                        HttpServletResponse.SC_FORBIDDEN,
-                                        "Forbidden", "Access is denied")))
+                        .authenticationEntryPoint((request, response, exception) -> {
+                            response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer error=\"invalid_token\"");
+                            writeProblem(request, response, objectMapper, HttpStatus.UNAUTHORIZED, INVALID_ACCESS_TOKEN,
+                                    "Your access token is invalid or expired. Sign in again to get a new one.");
+                        })
+                        .accessDeniedHandler(accessDenied))
                 .exceptionHandling(errors -> errors
-                        .authenticationEntryPoint((request, response, exception) ->
-                                writeProblem(request, response, objectMapper,
-                                        HttpServletResponse.SC_UNAUTHORIZED,
-                                        "Unauthorized", "Authentication is required"))
-                        .accessDeniedHandler((request, response, exception) ->
-                                writeProblem(request, response, objectMapper,
-                                        HttpServletResponse.SC_FORBIDDEN,
-                                        "Forbidden", "Access is denied")));
+                        .authenticationEntryPoint((request, response, exception) -> {
+                            response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
+                            writeProblem(request, response, objectMapper, HttpStatus.UNAUTHORIZED, AUTHENTICATION_REQUIRED,
+                                    "Sign in to get an access token and send it as a Bearer token.");
+                        })
+                        .accessDeniedHandler(accessDenied));
 
         return http.build();
     }
@@ -124,29 +130,24 @@ public class SecurityConfig {
     @Bean
     public JwtDecoder jwtDecoder(
             SecretKey secretKey,
-            GymSecurityProperties properties,
-            JwtUserStateValidator userStateValidator) {
+            GymSecurityProperties properties) {
         NimbusJwtDecoder decoder = NimbusJwtDecoder.withSecretKey(secretKey)
                 .macAlgorithm(MacAlgorithm.HS256)
                 .build();
-        OAuth2TokenValidator<Jwt> issuer =
-                JwtValidators.createDefaultWithIssuer(properties.jwt().issuer());
-        OAuth2TokenValidator<Jwt> audience = new JwtClaimValidator<List<String>>(
-                "aud",
-                audiences -> audiences != null
-                        && audiences.contains(properties.jwt().audience()));
         decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
-                issuer, audience, userStateValidator));
+                JwtValidators.createDefaultWithIssuer(properties.jwt().issuer()),
+                new JwtAudienceValidator(properties.jwt().audience())));
         return decoder;
     }
 
     @Bean
-    public JwtAuthenticationConverter jwtAuthenticationConverter() {
+    public JwtAuthenticationConverter jwtAuthenticationConverter(JwtUserStateValidator userStateValidator) {
         JwtGrantedAuthoritiesConverter authorities = new JwtGrantedAuthoritiesConverter();
         authorities.setAuthoritiesClaimName("role");
         authorities.setAuthorityPrefix("ROLE_");
         JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
         converter.setJwtGrantedAuthoritiesConverter(authorities);
+        converter.setJwtPrincipalConverter(userStateValidator::resolvePrincipal);
         return converter;
     }
 
@@ -170,19 +171,19 @@ public class SecurityConfig {
             HttpServletRequest request,
             HttpServletResponse response,
             ObjectMapper objectMapper,
-            int status,
-            String title,
+            HttpStatus status,
+            URI type,
             String detail) throws IOException {
 
-        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.valueOf(status), detail);
-        problem.setTitle(title);
-        problem.setType(URI.create("about:blank"));
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
+        problem.setTitle(status.getReasonPhrase());
+        problem.setType(type);
         problem.setInstance(URI.create(request.getRequestURI()));
         String transactionId = MDC.get(TransactionLoggingFilter.TRANSACTION_ID);
         if (transactionId != null) {
             problem.setProperty("transactionId", transactionId);
         }
-        response.setStatus(status);
+        response.setStatus(status.value());
         response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
         objectMapper.writeValue(response.getOutputStream(), problem);
     }

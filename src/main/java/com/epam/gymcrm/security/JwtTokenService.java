@@ -17,6 +17,10 @@ import java.util.UUID;
 @Service
 public class JwtTokenService {
 
+    static final String SUBJECT_TYPE_CLAIM = "sub_type";
+    static final String USER_ID_SUBJECT_TYPE = "user_id";
+    static final String SECURITY_VERSION_CLAIM = "ver";
+
     private final JwtEncoder jwtEncoder;
     private final GymSecurityProperties properties;
     private final Clock clock;
@@ -36,12 +40,13 @@ public class JwtTokenService {
         JwtClaimsSet claims = JwtClaimsSet.builder()
                 .issuer(properties.jwt().issuer())
                 .audience(List.of(properties.jwt().audience()))
-                .subject(user.getUsername())
+                .subject(user.getId().toString())
+                .claim(SUBJECT_TYPE_CLAIM, USER_ID_SUBJECT_TYPE)
                 .issuedAt(issuedAt)
                 .expiresAt(expiresAt)
                 .id(UUID.randomUUID().toString())
                 .claim("role", user.getRole().name())
-                .claim("ver", user.getSecurityVersion())
+                .claim(SECURITY_VERSION_CLAIM, user.getSecurityVersion())
                 .build();
         JwsHeader header = JwsHeader.with(MacAlgorithm.HS256)
                 .type("JWT")

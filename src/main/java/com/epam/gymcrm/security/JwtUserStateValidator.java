@@ -4,42 +4,51 @@ import com.epam.gymcrm.dao.UserDAO;
 import com.epam.gymcrm.model.User;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.security.oauth2.core.OAuth2Error;
-import org.springframework.security.oauth2.core.OAuth2TokenValidator;
-import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
+import org.springframework.security.oauth2.core.OAuth2AuthenticatedPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.InvalidBearerTokenException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 @Component
-public class JwtUserStateValidator implements OAuth2TokenValidator<Jwt> {
+public class JwtUserStateValidator {
 
     private static final Logger log = LoggerFactory.getLogger(JwtUserStateValidator.class);
-    private static final OAuth2Error INVALID_TOKEN = new OAuth2Error(
-            "invalid_token", "The token is no longer valid", null);
-
     private final UserDAO userDAO;
 
     public JwtUserStateValidator(UserDAO userDAO) {
         this.userDAO = userDAO;
     }
 
-    @Override
     @Transactional(readOnly = true)
-    public OAuth2TokenValidatorResult validate(Jwt jwt) {
-        String username = jwt.getSubject();
-        Number tokenVersion = jwt.getClaim("ver");
-        if (username == null || username.isBlank() || tokenVersion == null) {
-            log.warn("SECURITY_TOKEN_REJECTED reason=missing_user_state_claims");
-            return OAuth2TokenValidatorResult.failure(INVALID_TOKEN);
+    public OAuth2AuthenticatedPrincipal resolvePrincipal(Jwt jwt) {
+        Object tokenVersion = jwt.getClaims().get(JwtTokenService.SECURITY_VERSION_CLAIM);
+        if (!JwtTokenService.USER_ID_SUBJECT_TYPE.equals(jwt.getClaims().get(JwtTokenService.SUBJECT_TYPE_CLAIM))
+                || !(tokenVersion instanceof Integer || tokenVersion instanceof Long)) {
+            throw invalidToken("invalid_user_state_claims");
         }
 
-        User user = userDAO.findByUsername(username).orElse(null);
-        if (user == null || !user.isActive()
-                || tokenVersion.longValue() != user.getSecurityVersion()) {
-            log.warn("SECURITY_TOKEN_REJECTED username={} reason=inactive_or_revoked", username);
-            return OAuth2TokenValidatorResult.failure(INVALID_TOKEN);
+        String subject = jwt.getSubject();
+        long userId;
+        try {
+            userId = Long.parseLong(subject);
+        } catch (NumberFormatException exception) {
+            throw invalidToken("invalid_user_id");
         }
-        return OAuth2TokenValidatorResult.success();
+        if (userId <= 0 || !Long.toString(userId).equals(subject)) {
+            throw invalidToken("invalid_user_id");
+        }
+
+        User user = userDAO.findById(userId).orElse(null);
+        if (user == null || !user.isActive()
+                || ((Number) tokenVersion).longValue() != user.getSecurityVersion()) {
+            throw invalidToken("unknown_inactive_or_revoked");
+        }
+        return new AuthenticatedUser(userId, user.getUsername(), jwt.getClaims());
+    }
+
+    private static InvalidBearerTokenException invalidToken(String reason) {
+        log.warn("SECURITY_TOKEN_REJECTED reason={}", reason);
+        return new InvalidBearerTokenException("The token is no longer valid");
     }
 }

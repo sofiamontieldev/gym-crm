@@ -16,6 +16,15 @@ public class UserDAO {
         this.sessionFactory = sessionFactory;
     }
 
+    public Optional<User> findById(Long id) {
+        return Optional.ofNullable(sessionFactory.getCurrentSession().find(User.class, id));
+    }
+
+    public Optional<User> findByIdForUpdate(Long id) {
+        return Optional.ofNullable(sessionFactory.getCurrentSession()
+                .find(User.class, id, LockModeType.PESSIMISTIC_WRITE));
+    }
+
     public Optional<User> findByUsername(String username) {
         return sessionFactory.getCurrentSession()
                 .createSelectionQuery(

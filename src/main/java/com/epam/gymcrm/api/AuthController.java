@@ -62,7 +62,6 @@ public class AuthController {
     @SecurityRequirement(name = "bearerAuth")
     @Operation(summary = "Invalidate every token previously issued to the authenticated user")
     public void logout(Authentication authentication) {
-        access.requireActive(authentication);
-        authenticationService.logout(authentication.getName());
+        authenticationService.logout(access.requireActiveUserId(authentication));
     }
 }
