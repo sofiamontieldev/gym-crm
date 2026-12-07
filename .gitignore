@@ -2,6 +2,7 @@
 target/
 /data/
 .env
+/.workload-keys/
 /docs/containerization/
 /scripts/capture-container-evidence.ps1
 /scripts/create_containerization_evidence_docx.py

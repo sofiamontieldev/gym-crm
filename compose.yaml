@@ -13,7 +13,7 @@ services:
     networks:
       - gym-network
     healthcheck:
-      test: ["CMD-SHELL", "mysqladmin ping -h localhost -uroot -p$${MYSQL_ROOT_PASSWORD} --silent"]
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost --user=root -p$${MYSQL_ROOT_PASSWORD} --silent"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -34,9 +34,10 @@ services:
     networks:
       - gym-network
     healthcheck:
-      test:
-        - CMD-SHELL
-        - mongosh --quiet --username "$${MONGO_INITDB_ROOT_USERNAME}" --password "$${MONGO_INITDB_ROOT_PASSWORD}" --authenticationDatabase admin --eval "db.adminCommand('ping').ok" | grep 1
+      test: >-
+        mongosh --quiet --username "$${MONGO_INITDB_ROOT_USERNAME}"
+        --password "$${MONGO_INITDB_ROOT_PASSWORD}" --authenticationDatabase admin
+        --eval "db.adminCommand('ping').ok" | grep 1
       interval: 10s
       timeout: 5s
       retries: 10
@@ -91,8 +92,8 @@ services:
       ACTIVEMQ_USER: admin
       ACTIVEMQ_PASSWORD: admin
       GYM_REPORTS_BASE_URL: http://reports:8081
-      GYM_JWT_SECRET: ${GYM_JWT_SECRET}
-      GYM_CORS_ALLOWED_ORIGINS: ${GYM_CORS_ALLOWED_ORIGINS}
+      GYM_JWT_SECRET: ${GYM_JWT_SECRET:?Set GYM_JWT_SECRET using the README setup}
+      GYM_CORS_ALLOWED_ORIGINS: ${GYM_CORS_ALLOWED_ORIGINS:-}
     depends_on:
       mysql:
         condition: service_healthy
@@ -104,13 +105,78 @@ services:
       - gym-network
     restart: unless-stopped
 
+  eureka:
+    profiles: [task2]
+    image: gym-discovery:1.0
+    build:
+      context: ./discovery-server
+    ports:
+      - "127.0.0.1:${GYM_EUREKA_PORT:-18761}:${EUREKA_INTERNAL_PORT:-8761}"
+    environment:
+      SERVER_PORT: "${EUREKA_INTERNAL_PORT:-8761}"
+    networks: [gym-network]
+    restart: unless-stopped
+
+  gym-workload:
+    profiles: [task2]
+    image: gym-workload:1.0
+    build:
+      context: ../gym-workload
+    ports:
+      - "127.0.0.1:${GYM_WORKLOAD_PORT:-18082}:${WORKLOAD_INTERNAL_PORT:-8082}"
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      SERVER_PORT: "${WORKLOAD_INTERNAL_PORT:-8082}"
+      EUREKA_DEFAULT_ZONE: "http://eureka:${EUREKA_INTERNAL_PORT:-8761}/eureka/"
+      WORKLOAD_JWT_PUBLIC_KEY_FILE: /run/secrets/workload-public-key
+    secrets: [workload-public-key]
+    depends_on:
+      eureka:
+        condition: service_healthy
+    networks: [gym-network]
+    restart: unless-stopped
+
+  main-task2:
+    profiles: [task2]
+    image: gym-crm:1.0
+    build:
+      context: .
+    ports:
+      - "127.0.0.1:${GYM_TASK2_PORT:-8080}:${CRM_INTERNAL_PORT:-8080}"
+    environment:
+      SPRING_PROFILES_ACTIVE: docker,task2
+      SERVER_PORT: "${CRM_INTERNAL_PORT:-8080}"
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      SPRING_DATASOURCE_USERNAME: ${MYSQL_USER}
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD}
+      GYM_JWT_SECRET: ${GYM_JWT_SECRET:?GYM_JWT_SECRET is required}
+      GYM_CORS_ALLOWED_ORIGINS: ${GYM_CORS_ALLOWED_ORIGINS:-}
+      EUREKA_DEFAULT_ZONE: "http://eureka:${EUREKA_INTERNAL_PORT:-8761}/eureka/"
+      WORKLOAD_REBUILD_KEY: ${WORKLOAD_REBUILD_KEY:-}
+    secrets: [workload-private-key]
+    depends_on:
+      mysql:
+        condition: service_healthy
+      eureka:
+        condition: service_healthy
+      gym-workload:
+        condition: service_started
+    networks: [gym-network]
+    restart: unless-stopped
+
+secrets:
+  workload-private-key:
+    file: ./.workload-keys/private.pem
+  workload-public-key:
+    file: ./.workload-keys/public.pem
+
 networks:
   gym-network:
-    name: gym-network
+    name: ${GYM_NETWORK_NAME:-gym-network}
     driver: bridge
 
 volumes:
   mysql-data:
-    name: gym-mysql-data
+    name: ${GYM_MYSQL_VOLUME:-gym-mysql-data}
   mongodb-data:
     name: gym-mongodb-data-compose

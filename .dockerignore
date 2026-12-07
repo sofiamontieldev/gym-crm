@@ -5,6 +5,7 @@
 target
 data
 .env
+.workload-keys
 *.log
 docs/containerization/evidence/*.png
 docs/containerization/evidence/*.txt
