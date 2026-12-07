@@ -3,18 +3,15 @@ target/
 /data/
 .env
 /.workload-keys/
-/docs/containerization/
-/scripts/capture-container-evidence.ps1
-/scripts/create_containerization_evidence_docx.py
+/docs/
+/scripts/*
+!/scripts/new-workload-keys.ps1
 !.mvn/wrapper/maven-wrapper.jar
 !**/src/main/**/target/
 !**/src/test/**/target/
 
 ### IntelliJ IDEA ###
-.idea/modules.xml
-.idea/jarRepositories.xml
-.idea/compiler.xml
-.idea/libraries/
+/.idea/
 *.iws
 *.iml
 *.ipr
