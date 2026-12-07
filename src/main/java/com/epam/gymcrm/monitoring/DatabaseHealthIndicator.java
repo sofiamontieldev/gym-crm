@@ -1,9 +1,10 @@
 package com.epam.gymcrm.monitoring;
 
+import org.jspecify.annotations.NonNull;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.boot.actuate.health.Health;
-import org.springframework.boot.actuate.health.HealthIndicator;
+import org.springframework.boot.health.contributor.Health;
+import org.springframework.boot.health.contributor.HealthIndicator;
 import org.springframework.stereotype.Component;
 
 import javax.sql.DataSource;
@@ -23,7 +24,7 @@ public class DatabaseHealthIndicator implements HealthIndicator {
     }
 
     @Override
-    public Health health() {
+    public @NonNull Health health() {
         try (Connection connection = dataSource.getConnection()) {
             if (!connection.isValid(2)) {
                 return Health.down()

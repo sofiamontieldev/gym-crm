@@ -1,6 +1,7 @@
 package com.epam.gymcrm.loader;
 
 import com.epam.gymcrm.model.TrainingType;
+import jakarta.inject.Inject;
 import org.hibernate.Session;
 import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.Test;
@@ -22,6 +23,7 @@ class TrainingTypeInitializerTest {
     private final TrainingTypeInitializer initializer;
     private final TransactionTemplate transactionTemplate;
 
+    @Inject
     TrainingTypeInitializerTest(
             SessionFactory sessionFactory,
             PlatformTransactionManager transactionManager,

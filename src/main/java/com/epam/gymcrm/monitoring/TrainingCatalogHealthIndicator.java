@@ -2,10 +2,11 @@ package com.epam.gymcrm.monitoring;
 
 import com.epam.gymcrm.model.TrainingType;
 import com.epam.gymcrm.service.TrainingTypeService;
+import org.jspecify.annotations.NonNull;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.boot.actuate.health.Health;
-import org.springframework.boot.actuate.health.HealthIndicator;
+import org.springframework.boot.health.contributor.Health;
+import org.springframework.boot.health.contributor.HealthIndicator;
 import org.springframework.stereotype.Component;
 
 import java.util.Set;
@@ -26,7 +27,7 @@ public class TrainingCatalogHealthIndicator implements HealthIndicator {
     }
 
     @Override
-    public Health health() {
+    public @NonNull Health health() {
         try {
             Set<String> actualTypes = trainingTypeService.findAll().stream()
                     .map(TrainingType::getName)

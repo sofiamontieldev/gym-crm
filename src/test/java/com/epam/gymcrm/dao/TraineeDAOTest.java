@@ -4,6 +4,7 @@ import com.epam.gymcrm.model.Trainee;
 import com.epam.gymcrm.model.Trainer;
 import com.epam.gymcrm.model.TrainingType;
 import com.epam.gymcrm.model.User;
+import jakarta.inject.Inject;
 import org.hibernate.Session;
 import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.Test;
@@ -29,6 +30,7 @@ class TraineeDAOTest {
     private final TrainerDAO trainerDAO;
     private final TrainingTypeDAO trainingTypeDAO;
 
+    @Inject
     TraineeDAOTest(
             SessionFactory sessionFactory,
             TraineeDAO traineeDAO,
@@ -43,7 +45,7 @@ class TraineeDAOTest {
 
     @Test
     void savesAndFindsTraineeByUsername() {
-        Trainee trainee = trainee("Valentina", "Rojas", "Valentina.Rojas");
+        Trainee trainee = sampleTrainee();
 
         traineeDAO.save(trainee);
         sessionFactory.getCurrentSession().flush();
@@ -59,9 +61,9 @@ class TraineeDAOTest {
         Session session = sessionFactory.getCurrentSession();
         TrainingType fitness = trainingTypeDAO.findByName("FITNESS").orElseThrow();
         TrainingType yoga = trainingTypeDAO.findByName("YOGA").orElseThrow();
-        Trainer firstTrainer = trainer("Andres", "Gomez", "Andres.Gomez", fitness, true);
-        Trainer replacement = trainer("Camilo", "Restrepo", "Camilo.Restrepo", yoga, true);
-        Trainee trainee = trainee("Valentina", "Rojas", "Valentina.Rojas");
+        Trainer firstTrainer = trainer("Andres", "Gomez", "Andres.Gomez", fitness);
+        Trainer replacement = trainer("Camilo", "Restrepo", "Camilo.Restrepo", yoga);
+        Trainee trainee = sampleTrainee();
 
         session.persist(firstTrainer);
         session.persist(replacement);
@@ -94,9 +96,9 @@ class TraineeDAOTest {
         assertTrue(trainerDAO.findByUsername("Camilo.Restrepo").isPresent());
     }
 
-    private static Trainee trainee(String firstName, String lastName, String username) {
+    private static Trainee sampleTrainee() {
         return new Trainee(
-                user(firstName, lastName, username, true),
+                user("Valentina", "Rojas", "Valentina.Rojas"),
                 LocalDate.of(1995, 4, 12),
                 "Calle 10 # 20-30");
     }
@@ -105,24 +107,18 @@ class TraineeDAOTest {
             String firstName,
             String lastName,
             String username,
-            TrainingType specialization,
-            boolean active) {
+            TrainingType specialization) {
 
-        return new Trainer(user(firstName, lastName, username, active), specialization);
+        return new Trainer(user(firstName, lastName, username), specialization);
     }
 
-    private static User user(
-            String firstName,
-            String lastName,
-            String username,
-            boolean active) {
-
+    private static User user(String firstName, String lastName, String username) {
         return new User.Builder()
                 .setFirstName(firstName)
                 .setLastName(lastName)
                 .setUsername(username)
                 .setPassword("Abc1234567")
-                .setActive(active)
+                .setActive(true)
                 .build();
     }
 }

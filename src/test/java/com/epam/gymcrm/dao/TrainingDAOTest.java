@@ -5,6 +5,7 @@ import com.epam.gymcrm.model.Trainer;
 import com.epam.gymcrm.model.Training;
 import com.epam.gymcrm.model.TrainingType;
 import com.epam.gymcrm.model.User;
+import jakarta.inject.Inject;
 import org.hibernate.Hibernate;
 import org.hibernate.Session;
 import org.hibernate.SessionFactory;
@@ -29,6 +30,7 @@ class TrainingDAOTest {
     private final TrainingDAO trainingDAO;
     private final TrainingTypeDAO trainingTypeDAO;
 
+    @Inject
     TrainingDAOTest(
             SessionFactory sessionFactory,
             TrainingDAO trainingDAO,

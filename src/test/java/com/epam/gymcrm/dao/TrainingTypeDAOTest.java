@@ -1,6 +1,7 @@
 package com.epam.gymcrm.dao;
 
 import com.epam.gymcrm.model.TrainingType;
+import jakarta.inject.Inject;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
@@ -18,6 +19,7 @@ class TrainingTypeDAOTest {
 
     private final TrainingTypeDAO trainingTypeDAO;
 
+    @Inject
     TrainingTypeDAOTest(TrainingTypeDAO trainingTypeDAO) {
         this.trainingTypeDAO = trainingTypeDAO;
     }

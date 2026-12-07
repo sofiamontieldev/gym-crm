@@ -3,7 +3,7 @@ package com.epam.gymcrm.monitoring;
 import com.epam.gymcrm.model.TrainingType;
 import com.epam.gymcrm.service.TrainingTypeService;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.actuate.health.Status;
+import org.springframework.boot.health.contributor.Status;
 
 import java.util.List;
 

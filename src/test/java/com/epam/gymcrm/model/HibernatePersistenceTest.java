@@ -1,5 +1,6 @@
 package com.epam.gymcrm.model;
 
+import jakarta.inject.Inject;
 import org.hibernate.Session;
 import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.Test;
@@ -21,6 +22,7 @@ class HibernatePersistenceTest {
 
     private final SessionFactory sessionFactory;
 
+    @Inject
     HibernatePersistenceTest(SessionFactory sessionFactory) {
         this.sessionFactory = sessionFactory;
     }

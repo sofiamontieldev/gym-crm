@@ -11,6 +11,7 @@ import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.servlet.HandlerMapping;
 
 import java.io.IOException;
 import java.util.UUID;
@@ -39,12 +40,13 @@ public class TransactionLoggingFilter extends OncePerRequestFilter {
             filterChain.doFilter(request, response);
         } finally {
             long durationMs = (System.nanoTime() - started) / 1_000_000;
+            Object route = request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE);
             if (response.getStatus() >= 400) {
                 log.warn("HTTP {} {} completed with status {} in {} ms",
-                        request.getMethod(), request.getRequestURI(), response.getStatus(), durationMs);
+                        request.getMethod(), route, response.getStatus(), durationMs);
             } else {
                 log.info("HTTP {} {} completed with status {} in {} ms",
-                        request.getMethod(), request.getRequestURI(), response.getStatus(), durationMs);
+                        request.getMethod(), route, response.getStatus(), durationMs);
             }
             MDC.remove(TRANSACTION_ID);
         }

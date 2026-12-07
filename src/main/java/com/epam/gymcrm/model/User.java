@@ -34,7 +34,7 @@ public class User {
     @Column(nullable = false, unique = true)
     private String username;
 
-    @Column(nullable = false, length = 255)
+    @Column(nullable = false)
     private String password;
 
     @Enumerated(EnumType.STRING)
@@ -62,12 +62,9 @@ public class User {
         this.firstName = requireText(builder.firstName, "firstName");
         this.lastName = requireText(builder.lastName, "lastName");
         this.username = requireText(builder.username, "username");
-        this.password = requirePassword(builder.password);
+        this.password = requireText(builder.password, "password");
         this.role = builder.role;
         this.active = builder.active;
-        this.failedLoginAttempts = builder.failedLoginAttempts;
-        this.blockedUntil = builder.blockedUntil;
-        this.securityVersion = builder.securityVersion;
     }
 
     public Long getId() {
@@ -116,7 +113,7 @@ public class User {
     }
 
     public void changePassword(String newPassword) {
-        this.password = requirePassword(newPassword);
+        this.password = requireText(newPassword, "password");
         incrementSecurityVersion();
     }
 
@@ -199,11 +196,6 @@ public class User {
         return value;
     }
 
-    private static String requirePassword(String password) {
-        String value = requireText(password, "password");
-        return value;
-    }
-
     public static class Builder {
         private Long id;
         private String firstName;
@@ -212,9 +204,6 @@ public class User {
         private String password;
         private UserRole role;
         private boolean active;
-        private int failedLoginAttempts;
-        private Instant blockedUntil;
-        private long securityVersion;
 
         public Builder setId(Long id) {
             this.id = id;
@@ -248,21 +237,6 @@ public class User {
 
         public Builder setActive(boolean active) {
             this.active = active;
-            return this;
-        }
-
-        public Builder setFailedLoginAttempts(int failedLoginAttempts) {
-            this.failedLoginAttempts = failedLoginAttempts;
-            return this;
-        }
-
-        public Builder setBlockedUntil(Instant blockedUntil) {
-            this.blockedUntil = blockedUntil;
-            return this;
-        }
-
-        public Builder setSecurityVersion(long securityVersion) {
-            this.securityVersion = securityVersion;
             return this;
         }
 

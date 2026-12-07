@@ -8,11 +8,11 @@ import com.epam.gymcrm.exception.AuthenticationException;
 import com.epam.gymcrm.facade.GymCrmFacade;
 import com.epam.gymcrm.model.Trainee;
 import com.epam.gymcrm.model.Trainer;
+import jakarta.inject.Inject;
 import org.junit.jupiter.api.Test;
-import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
-import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDate;
@@ -28,7 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ServiceIntegrationTest {
 
     private final GymCrmFacade facade;
-    private final PlatformTransactionManager transactionManager;
+    private final TransactionTemplate transactions;
     private final TraineeDAO traineeDAO;
     private final TrainerDAO trainerDAO;
     private final TrainingDAO trainingDAO;
@@ -36,9 +36,10 @@ class ServiceIntegrationTest {
     private final TraineeService traineeService;
     private final TrainerService trainerService;
 
+    @Inject
     ServiceIntegrationTest(
             GymCrmFacade facade,
-            PlatformTransactionManager transactionManager,
+            TransactionTemplate transactions,
             TraineeDAO traineeDAO,
             TrainerDAO trainerDAO,
             TrainingDAO trainingDAO,
@@ -47,7 +48,7 @@ class ServiceIntegrationTest {
             TrainerService trainerService) {
 
         this.facade = facade;
-        this.transactionManager = transactionManager;
+        this.transactions = transactions;
         this.traineeDAO = traineeDAO;
         this.trainerDAO = trainerDAO;
         this.trainingDAO = trainingDAO;
@@ -133,25 +134,11 @@ class ServiceIntegrationTest {
     void rollsBackTrainerUpdateWhenTransactionIsMarkedForRollback() {
         RegistrationResult<Trainer> registration =
                 trainerService.registerTrainer("Santiago", "Martinez", "FITNESS");
-        Trainer trainer = registration.profile();
-        String username = trainer.getUsername();
-        String password = registration.password();
+        String username = registration.profile().getUsername();
 
-        TransactionTemplate transactions = new TransactionTemplate(transactionManager);
-        transactions.executeWithoutResult(status -> {
-            Trainer updated = facade.updateTrainer(
-                    username,
-                    password,
-                    "Santiago",
-                    "Restrepo",
-                    "YOGA");
+        updateTrainerAndRollBack(username, registration.password());
 
-            assertEquals("Restrepo", updated.getLastName());
-            assertEquals("YOGA", updated.getSpecialization().getName());
-            status.setRollbackOnly();
-        });
-
-        Trainer persisted = facade.selectTrainer(username, password);
+        Trainer persisted = facade.selectTrainer(username, registration.password());
         assertEquals("Martinez", persisted.getLastName());
         assertEquals("FITNESS", persisted.getSpecialization().getName());
     }
@@ -184,7 +171,6 @@ class ServiceIntegrationTest {
 
         facade.deleteTrainee(trainee.getUsername(), traineeRegistration.password());
 
-        TransactionTemplate transactions = new TransactionTemplate(transactionManager);
         transactions.executeWithoutResult(status -> {
             assertTrue(traineeDAO.findByUsername(trainee.getUsername()).isEmpty());
             assertTrue(userDAO.findByUsername(trainee.getUsername()).isEmpty());
@@ -193,6 +179,15 @@ class ServiceIntegrationTest {
             assertTrue(preservedTrainer.getTrainees().isEmpty());
             assertTrue(trainingDAO.findByTrainerCriteria(
                     trainer.getUsername(), null, null, null).isEmpty());
+        });
+    }
+
+    private void updateTrainerAndRollBack(String username, String password) {
+        transactions.executeWithoutResult(status -> {
+            Trainer updated = facade.updateTrainer(username, password, "Santiago", "Restrepo", "YOGA");
+            assertEquals("Restrepo", updated.getLastName());
+            assertEquals("YOGA", updated.getSpecialization().getName());
+            status.setRollbackOnly();
         });
     }
 }
