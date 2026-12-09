@@ -1,0 +1,54 @@
+
+<beans xmlns="http://www.springframework.org/schema/beans"
+       xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:schemaLocation="http://www.springframework.org/schema/beans http://www.springframework.org/schema/beans/spring-beans.xsd
+       http://activemq.apache.org/schema/core http://activemq.apache.org/schema/core/activemq-core.xsd">
+    <bean class="org.springframework.beans.factory.config.PropertyPlaceholderConfigurer"/>
+    <broker xmlns="http://activemq.apache.org/schema/core" brokerName="gym" dataDirectory="/opt/apache-activemq/data">
+        <destinationPolicy>
+            <policyMap>
+                <policyEntries>
+                    <policyEntry queue=">">
+                        <deadLetterStrategy>
+                            <individualDeadLetterStrategy queuePrefix="DLQ." processExpired="false"/>
+                        </deadLetterStrategy>
+                    </policyEntry>
+                </policyEntries>
+            </policyMap>
+        </destinationPolicy>
+        <persistenceAdapter>
+            <kahaDB directory="/opt/apache-activemq/data/kahadb"/>
+        </persistenceAdapter>
+        <plugins>
+            <simpleAuthenticationPlugin>
+                <users>
+                    <authenticationUser username="crm" password="${ACTIVEMQ_CRM_PASSWORD}" groups="crm"/>
+                    <authenticationUser username="workload" password="${ACTIVEMQ_WORKLOAD_PASSWORD}" groups="workload"/>
+                    <authenticationUser username="reports" password="${ACTIVEMQ_REPORTS_PASSWORD}" groups="reports"/>
+                    <authenticationUser username="operator" password="${ACTIVEMQ_OPERATOR_PASSWORD}" groups="operator"/>
+                </users>
+            </simpleAuthenticationPlugin>
+            <authorizationPlugin>
+                <map>
+                    <authorizationMap>
+                        <authorizationEntries>
+                            <authorizationEntry queue="workload.>" read="workload,operator" write="crm,operator" admin="crm,workload,operator"/>
+                            <authorizationEntry queue="reports.queries" read="reports,operator" write="crm,operator" admin="crm,reports,operator"/>
+                            <authorizationEntry queue="trainer.workload" read="reports,operator" write="crm,operator" admin="crm,reports,operator"/>
+                            <authorizationEntry queue="DLQ.workload.>" read="operator" write="workload,operator" admin="workload,operator"/>
+                            <authorizationEntry queue="DLQ.trainer.workload" read="operator" write="reports,operator" admin="reports,operator"/>
+                            <authorizationEntry queue="DLQ.reports.queries" read="operator" write="reports,operator" admin="reports,operator"/>
+                            <authorizationEntry topic="ActiveMQ.Advisory.>" read="crm,workload,reports,operator" write="crm,workload,reports,operator" admin="crm,workload,reports,operator"/>
+                        </authorizationEntries>
+                        <tempDestinationAuthorizationEntry>
+                            <tempDestinationAuthorizationEntry read="crm,operator" write="workload,reports,operator" admin="crm,operator"/>
+                        </tempDestinationAuthorizationEntry>
+                    </authorizationMap>
+                </map>
+            </authorizationPlugin>
+        </plugins>
+        <transportConnectors>
+            <transportConnector name="openwire" uri="tcp://0.0.0.0:61616"/>
+        </transportConnectors>
+    </broker>
+</beans>
