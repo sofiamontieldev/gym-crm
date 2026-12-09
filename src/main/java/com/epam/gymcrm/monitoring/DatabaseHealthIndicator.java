@@ -38,7 +38,7 @@ public class DatabaseHealthIndicator implements HealthIndicator {
                             connection.getMetaData().getDatabaseProductName())
                     .build();
         } catch (SQLException exception) {
-            log.warn("Database health check failed", exception);
+            log.warn("Database health check failed type={}", exception.getClass().getSimpleName());
             return Health.down(exception).build();
         }
     }

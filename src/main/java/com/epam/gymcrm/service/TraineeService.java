@@ -3,6 +3,7 @@ package com.epam.gymcrm.service;
 import com.epam.gymcrm.dao.TraineeDAO;
 import com.epam.gymcrm.dao.TrainerDAO;
 import com.epam.gymcrm.exception.AuthenticationException;
+import com.epam.gymcrm.exception.InvalidRequestFieldException;
 import com.epam.gymcrm.exception.ResourceNotFoundException;
 import com.epam.gymcrm.integration.reports.TrainerWorkloadEventEmitter;
 import com.epam.gymcrm.model.Trainee;
@@ -91,10 +92,7 @@ public class TraineeService {
         traineeDAO.save(trainee);
         gymMetrics.profileRegistered(UserRole.TRAINEE);
 
-        log.info(
-                "Trainee created with id {} and username {}",
-                trainee.getId(),
-                username);
+        log.info("Trainee created subjectId={}", trainee.getId());
         return new RegistrationResult<>(trainee, username, password);
     }
 
@@ -113,7 +111,7 @@ public class TraineeService {
     @Transactional(readOnly = true)
     public Trainee selectTrainee(String username) {
         return traineeDAO.findProfileByUsername(username)
-                .orElseThrow(() -> new ResourceNotFoundException("Trainee not found: " + username));
+                .orElseThrow(() -> new ResourceNotFoundException("The trainee could not be found."));
     }
 
     @Transactional
@@ -138,7 +136,7 @@ public class TraineeService {
         trainee.updatePersonalData(firstName, lastName);
         trainee.setDateOfBirth(dateOfBirth);
         trainee.setAddress(address);
-        log.info("Trainee updated for username {}", username);
+        log.info("Trainee updated");
         return trainee;
     }
 
@@ -156,7 +154,7 @@ public class TraineeService {
         trainee.setDateOfBirth(dateOfBirth);
         trainee.setAddress(address);
         trainee.getUser().setActive(active);
-        log.info("Trainee updated for username {}", username);
+        log.info("Trainee updated");
         return trainee;
     }
 
@@ -165,7 +163,7 @@ public class TraineeService {
         authenticationService.verifyCredentials(username, password);
         Trainee trainee = findTraineeForCredentials(username);
         trainee.getUser().activate();
-        log.info("Trainee activated for username {}", username);
+        log.info("Trainee activated");
     }
 
     @Transactional
@@ -173,7 +171,7 @@ public class TraineeService {
         authenticationService.verifyCredentials(username, password);
         Trainee trainee = findTraineeForCredentials(username);
         trainee.getUser().deactivate();
-        log.info("Trainee deactivated for username {}", username);
+        log.info("Trainee deactivated");
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -227,14 +225,16 @@ public class TraineeService {
         List<Trainer> trainers = trainerDAO.findAllByUsernames(requestedUsernames);
 
         if (trainers.size() != requestedUsernames.size()) {
-            throw new IllegalArgumentException("One or more trainers do not exist");
+            throw new InvalidRequestFieldException("trainerUsernames", "UnknownTrainer",
+                    "One or more selected trainers could not be found.");
         }
         if (trainers.stream().anyMatch(trainer -> !trainer.isActive())) {
-            throw new IllegalArgumentException("All assigned trainers must be active");
+            throw new InvalidRequestFieldException("trainerUsernames", "InactiveTrainer",
+                    "Select only active trainers.");
         }
 
         traineeDAO.replaceTrainers(trainee, trainers);
-        log.info("Trainer assignments updated for trainee {}: {} assigned", username, trainers.size());
+        log.info("Trainer assignments updated count={}", trainers.size());
     }
 
     private Trainee requireAuthenticatedTrainee(String username, String password) {
@@ -249,7 +249,7 @@ public class TraineeService {
 
     private Trainee findTrainee(String username) {
         return traineeDAO.findByUsername(username)
-                .orElseThrow(() -> new ResourceNotFoundException("Trainee not found: " + username));
+                .orElseThrow(() -> new ResourceNotFoundException("The trainee could not be found."));
     }
 
     private static AuthenticationException invalidTraineeCredentials() {
@@ -261,7 +261,8 @@ public class TraineeService {
         Set<String> uniqueUsernames = new LinkedHashSet<>();
         for (String trainerUsername : trainerUsernames) {
             if (trainerUsername == null || trainerUsername.isBlank()) {
-                throw new IllegalArgumentException("trainerUsername must not be blank");
+                throw new InvalidRequestFieldException("trainerUsernames", "NotBlank",
+                        "Enter a username for each trainer in the list.");
             }
             uniqueUsernames.add(trainerUsername);
         }

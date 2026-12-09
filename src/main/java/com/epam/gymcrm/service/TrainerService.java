@@ -3,6 +3,7 @@ package com.epam.gymcrm.service;
 import com.epam.gymcrm.dao.TrainerDAO;
 import com.epam.gymcrm.dao.TrainingTypeDAO;
 import com.epam.gymcrm.exception.AuthenticationException;
+import com.epam.gymcrm.exception.InvalidRequestFieldException;
 import com.epam.gymcrm.exception.ResourceNotFoundException;
 import com.epam.gymcrm.integration.reports.TrainerWorkloadEventEmitter;
 import com.epam.gymcrm.model.Trainer;
@@ -81,7 +82,7 @@ public class TrainerService {
         trainerDAO.save(trainer);
         workloadEventEmitter.trainerStatusChanged(trainer);
         gymMetrics.profileRegistered(UserRole.TRAINER);
-        log.info("Trainer created with id {} and username {}", trainer.getId(), username);
+        log.info("Trainer created subjectId={}", trainer.getId());
         return new RegistrationResult<>(trainer, username, password);
     }
 
@@ -98,7 +99,7 @@ public class TrainerService {
     @Transactional(readOnly = true)
     public Trainer selectTrainer(String username) {
         return trainerDAO.findProfileByUsername(username)
-                .orElseThrow(() -> new ResourceNotFoundException("Trainer not found: " + username));
+                .orElseThrow(() -> new ResourceNotFoundException("The trainer could not be found."));
     }
 
     @Transactional
@@ -122,7 +123,7 @@ public class TrainerService {
         trainer.updatePersonalData(firstName, lastName);
         trainer.setSpecialization(findTrainingType(specializationName));
         workloadEventEmitter.trainerStatusChanged(trainer);
-        log.info("Trainer updated for username {}", username);
+        log.info("Trainer updated");
         return trainer;
     }
 
@@ -137,7 +138,7 @@ public class TrainerService {
         trainer.updatePersonalData(firstName, lastName);
         trainer.getUser().setActive(active);
         workloadEventEmitter.trainerStatusChanged(trainer);
-        log.info("Trainer updated for username {}", username);
+        log.info("Trainer updated");
         return trainer;
     }
 
@@ -147,7 +148,7 @@ public class TrainerService {
         Trainer trainer = findTrainerForCredentials(username);
         trainer.getUser().activate();
         workloadEventEmitter.trainerStatusChanged(trainer);
-        log.info("Trainer activated for username {}", username);
+        log.info("Trainer activated");
     }
 
     @Transactional
@@ -156,7 +157,7 @@ public class TrainerService {
         Trainer trainer = findTrainerForCredentials(username);
         trainer.getUser().deactivate();
         workloadEventEmitter.trainerStatusChanged(trainer);
-        log.info("Trainer deactivated for username {}", username);
+        log.info("Trainer deactivated");
     }
 
     private Trainer requireAuthenticatedTrainer(String username, String password) {
@@ -172,14 +173,15 @@ public class TrainerService {
 
     private Trainer findTrainer(String username) {
         return trainerDAO.findByUsername(username)
-                .orElseThrow(() -> new ResourceNotFoundException("Trainer not found: " + username));
+                .orElseThrow(() -> new ResourceNotFoundException("The trainer could not be found."));
     }
 
     private TrainingType findTrainingType(String name) {
         return trainingTypeDAO.findByName(name)
                 .orElseThrow(() -> {
-                    log.warn("Training type not found: {}", name);
-                    return new IllegalArgumentException("Training type not found: " + name);
+                    log.warn("Training type not found");
+                    return new InvalidRequestFieldException("specialization", "UnsupportedValue",
+                            "Choose a training specialization from the catalog.");
                 });
     }
 }

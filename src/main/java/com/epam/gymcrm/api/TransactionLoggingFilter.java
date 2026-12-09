@@ -24,6 +24,7 @@ public class TransactionLoggingFilter extends OncePerRequestFilter {
     public static final String TRANSACTION_ID = "transactionId";
     public static final String HEADER = "X-Transaction-Id";
     private static final Pattern SAFE_ID = Pattern.compile("[A-Za-z0-9._-]{1,64}");
+    private static final String LOG_ID = "logTransactionId";
     private static final Logger log = LoggerFactory.getLogger(TransactionLoggingFilter.class);
 
     @Override
@@ -32,9 +33,12 @@ public class TransactionLoggingFilter extends OncePerRequestFilter {
             HttpServletResponse response,
             FilterChain filterChain) throws ServletException, IOException {
 
-        String transactionId = resolveTransactionId(request.getHeader(HEADER));
+        String suppliedId = request.getHeader(HEADER);
+        String transactionId = resolveTransactionId(suppliedId);
         long started = System.nanoTime();
         MDC.put(TRANSACTION_ID, transactionId);
+        MDC.put(LOG_ID, transactionId.equals(suppliedId) && !isUuid(suppliedId)
+                ? UUID.randomUUID().toString() : transactionId);
         response.setHeader(HEADER, transactionId);
         try {
             filterChain.doFilter(request, response);
@@ -49,6 +53,15 @@ public class TransactionLoggingFilter extends OncePerRequestFilter {
                         request.getMethod(), route, response.getStatus(), durationMs);
             }
             MDC.remove(TRANSACTION_ID);
+            MDC.remove(LOG_ID);
+        }
+    }
+
+    private static boolean isUuid(String id) {
+        try {
+            return UUID.fromString(id).toString().equalsIgnoreCase(id);
+        } catch (IllegalArgumentException exception) {
+            return false;
         }
     }
 

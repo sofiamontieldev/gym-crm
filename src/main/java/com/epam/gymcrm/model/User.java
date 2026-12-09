@@ -174,7 +174,7 @@ public class User {
 
     public void activate() {
         if (active) {
-            log.warn("Invalid state transition for username {}: user is already active", username);
+            log.warn("Invalid state transition reason=already_active");
             throw new IllegalStateException("user is already active");
         }
         this.active = true;
@@ -182,7 +182,7 @@ public class User {
 
     public void deactivate() {
         if (!active) {
-            log.warn("Invalid state transition for username {}: user is already inactive", username);
+            log.warn("Invalid state transition reason=already_inactive");
             throw new IllegalStateException("user is already inactive");
         }
         this.active = false;

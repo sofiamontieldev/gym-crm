@@ -52,7 +52,7 @@ class UserTest {
                 .allMatch(event -> event.getLevel() == Level.WARN));
         assertTrue(appender.list.stream()
                 .map(ILoggingEvent::getFormattedMessage)
-                .allMatch(message -> message.contains("Juan.Perez")));
+                .allMatch(message -> message.contains("reason=already_") && !message.contains("Juan.Perez")));
     }
 
     @Test

@@ -5,6 +5,7 @@ import com.epam.gymcrm.dao.TrainerDAO;
 import com.epam.gymcrm.dao.TrainingDAO;
 import com.epam.gymcrm.dao.TrainingTypeDAO;
 import com.epam.gymcrm.exception.ResourceNotFoundException;
+import com.epam.gymcrm.exception.InvalidRequestFieldException;
 import com.epam.gymcrm.integration.reports.TrainerWorkloadEventEmitter;
 import com.epam.gymcrm.model.Trainee;
 import com.epam.gymcrm.model.Trainer;
@@ -80,11 +81,7 @@ public class TrainingService {
         workloadEventEmitter.agendaTrainingAdded(training);
         workloadEventEmitter.trainingAdded(trainer, trainingDate, trainingDuration);
         gymMetrics.trainingCreated(training.getTrainingType().getName());
-        log.info(
-                "Training created with id {} for trainee {} and trainer {}",
-                training.getId(),
-                traineeUsername,
-                trainerUsername);
+        log.info("Training created trainingId={}", training.getId());
         return training;
     }
 
@@ -110,8 +107,7 @@ public class TrainingService {
         workloadEventEmitter.agendaTrainingAdded(training);
         workloadEventEmitter.trainingAdded(trainer, trainingDate, trainingDuration);
         gymMetrics.trainingCreated(training.getTrainingType().getName());
-        log.info("Training created with id {} for trainee {} and trainer {}",
-                training.getId(), traineeUsername, trainerUsername);
+        log.info("Training created trainingId={}", training.getId());
         return training;
     }
 
@@ -183,26 +179,28 @@ public class TrainingService {
     private Trainee findTrainee(String username) {
         return traineeDAO.findByUsername(username)
                 .orElseThrow(() -> new ResourceNotFoundException(
-                        "Trainee not found: " + username));
+                        "The trainee could not be found."));
     }
 
     private Trainer findTrainer(String username) {
         return trainerDAO.findByUsername(username)
                 .orElseThrow(() -> new ResourceNotFoundException(
-                        "Trainer not found: " + username));
+                        "The trainer could not be found."));
     }
 
     private TrainingType findTrainingType(String name) {
         return trainingTypeDAO.findByName(name)
                 .orElseThrow(() -> {
-                    log.warn("Training type not found: {}", name);
-                    return new IllegalArgumentException("Training type not found: " + name);
+                    log.warn("Training type not found");
+                    return new InvalidRequestFieldException("trainingType", "UnsupportedValue",
+                            "Choose a training type from the catalog.");
                 });
     }
 
     private static void validateDateRange(LocalDate fromDate, LocalDate toDate) {
         if (fromDate != null && toDate != null && fromDate.isAfter(toDate)) {
-            throw new IllegalArgumentException("fromDate must not be after toDate");
+            throw new InvalidRequestFieldException("fromDate", "InvalidDateRange",
+                    "The start date must be on or before the end date.");
         }
     }
 }

@@ -31,7 +31,7 @@ public class UserService {
     @Transactional(readOnly = true)
     public User findByUsername(String username) {
         return userDAO.findByUsername(username)
-                .orElseThrow(() -> new ResourceNotFoundException("User not found: " + username));
+                .orElseThrow(() -> new ResourceNotFoundException("The user could not be found."));
     }
 
     @Transactional
@@ -46,9 +46,9 @@ public class UserService {
             workloadEventEmitter.trainerStatusChanged(
                     trainerDAO.findByUsername(username)
                             .orElseThrow(() -> new ResourceNotFoundException(
-                                    "Trainer not found: " + username)));
+                                    "The trainer could not be found.")));
         }
-        log.info("User status changed for username {} to active={}", username, active);
+        log.info("User status changed subjectId={} active={}", user.getId(), active);
         return user;
     }
 }

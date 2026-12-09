@@ -160,7 +160,7 @@ class TrainerServiceTest {
 
         assertEquals(1, appender.list.size());
         assertEquals(Level.WARN, appender.list.getFirst().getLevel());
-        assertTrue(appender.list.getFirst().getFormattedMessage().contains("UNKNOWN"));
+        assertEquals("Training type not found", appender.list.getFirst().getFormattedMessage());
     }
 
     private static Trainer trainer(TrainingType specialization) {

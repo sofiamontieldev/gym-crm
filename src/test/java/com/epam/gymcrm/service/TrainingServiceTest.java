@@ -223,7 +223,7 @@ class TrainingServiceTest {
         assertEquals(1, appender.list.size());
         assertEquals(Level.WARN, appender.list.getFirst().getLevel());
         assertEquals(
-                "Training type not found: UNKNOWN",
+                "Training type not found",
                 appender.list.getFirst().getFormattedMessage());
     }
 

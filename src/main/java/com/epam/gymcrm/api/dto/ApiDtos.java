@@ -15,24 +15,24 @@ public final class ApiDtos {
     }
 
     public record TraineeRegistrationRequest(
-            @NotBlank String firstName,
-            @NotBlank String lastName,
+            @NotBlank(message = "Enter a first name.") String firstName,
+            @NotBlank(message = "Enter a last name.") String lastName,
             LocalDate dateOfBirth,
             String address) {
     }
 
     public record TrainerRegistrationRequest(
-            @NotBlank String firstName,
-            @NotBlank String lastName,
-            @NotBlank @Schema(example = "FITNESS") String specialization) {
+            @NotBlank(message = "Enter a first name.") String firstName,
+            @NotBlank(message = "Enter a last name.") String lastName,
+            @NotBlank(message = "Choose a training specialization.") @Schema(example = "FITNESS") String specialization) {
     }
 
     public record CredentialsResponse(String username, String password) {
     }
 
     public record LoginRequest(
-            @NotBlank String username,
-            @NotBlank String password) {
+            @NotBlank(message = "Enter a username.") String username,
+            @NotBlank(message = "Enter your password.") String password) {
     }
 
     public record TokenResponse(
@@ -42,38 +42,41 @@ public final class ApiDtos {
     }
 
     public record PasswordChangeRequest(
-            @NotBlank String username,
-            @NotBlank String oldPassword,
-            @NotBlank @Size(min = 10, max = 10) String newPassword) {
+            @NotBlank(message = "Enter a username.") String username,
+            @NotBlank(message = "Enter your current password.") String oldPassword,
+            @NotBlank(message = "Enter a new password.")
+            @Size(min = 10, max = 10, message = "The new password must contain exactly 10 characters.")
+            String newPassword) {
     }
 
     public record TraineeUpdateRequest(
-            @NotBlank String firstName,
-            @NotBlank String lastName,
+            @NotBlank(message = "Enter a first name.") String firstName,
+            @NotBlank(message = "Enter a last name.") String lastName,
             LocalDate dateOfBirth,
             String address,
             boolean active) {
     }
 
     public record TrainerUpdateRequest(
-            @NotBlank String firstName,
-            @NotBlank String lastName,
+            @NotBlank(message = "Enter a first name.") String firstName,
+            @NotBlank(message = "Enter a last name.") String lastName,
             boolean active) {
     }
 
-    public record StatusUpdateRequest(@NotNull Boolean active) {
+    public record StatusUpdateRequest(@NotNull(message = "Choose whether the account should be active.") Boolean active) {
     }
 
     public record TrainerAssignmentsRequest(
-            @NotNull List<@NotBlank String> trainerUsernames) {
+            @NotNull(message = "Provide a list of trainer usernames.")
+            List<@NotBlank(message = "Enter a username for each trainer in the list.") String> trainerUsernames) {
     }
 
     public record TrainingCreateRequest(
-            @NotBlank String traineeUsername,
-            @NotBlank String trainerUsername,
-            @NotBlank String trainingName,
-            @NotNull LocalDate trainingDate,
-            @Positive int trainingDuration) {
+            @NotBlank(message = "Choose a trainee for the class.") String traineeUsername,
+            @NotBlank(message = "Choose a trainer for the class.") String trainerUsername,
+            @NotBlank(message = "Enter a name for the class.") String trainingName,
+            @NotNull(message = "Choose a date for the class.") LocalDate trainingDate,
+            @Positive(message = "Training duration must be at least 1 minute.") int trainingDuration) {
     }
 
     public record TrainerSummary(

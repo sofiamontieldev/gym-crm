@@ -33,7 +33,7 @@ public class TrainingType {
 
     public TrainingType(String name) {
         if (name == null || !FIXED_NAMES.contains(name)) {
-            throw new IllegalArgumentException("Unknown training type: " + name);
+            throw new IllegalArgumentException("Choose a training type from the catalog.");
         }
         this.name = name;
     }

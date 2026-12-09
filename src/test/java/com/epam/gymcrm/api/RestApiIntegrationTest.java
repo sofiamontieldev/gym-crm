@@ -214,7 +214,10 @@ class RestApiIntegrationTest {
                 .when().post("/api/v1/trainees")
                 .then().statusCode(400)
                 .contentType("application/problem+json")
-                .body("detail", equalTo("firstName: must not be blank"))
+                .body("detail", equalTo("Enter a first name."))
+                .body("errors[0].field", equalTo("firstName"))
+                .body("errors[0].code", equalTo("NotBlank"))
+                .body("errors[0].message", equalTo("firstName must contain a non-whitespace character."))
                 .body("transactionId", not(nullValue()));
 
         given().contentType(ContentType.JSON)
@@ -223,6 +226,43 @@ class RestApiIntegrationTest {
                 .then().statusCode(401)
                 .contentType("application/problem+json")
                 .body("detail", equalTo("Sign-in failed. Check your username and password and try again."));
+    }
+
+    @Test
+    void exposesActionableErrorsForInvalidTrainingAndProfileFields() {
+        Credentials trainee = registerTrainee("Luz", "Mendoza");
+        String token = login(trainee.username(), trainee.password());
+
+        given().auth().oauth2(token).contentType(ContentType.JSON)
+                .body(Map.of("traineeUsername", trainee.username(), "trainerUsername", "Ana.Rojas",
+                        "trainingName", "Yoga", "trainingDate", "2026-10-20", "trainingDuration", 0))
+                .when().post("/api/v1/trainings")
+                .then().statusCode(400)
+                .body("detail", equalTo("Training duration must be at least 1 minute."))
+                .body("errors[0].field", equalTo("trainingDuration"))
+                .body("errors[0].code", equalTo("Positive"))
+                .body("errors[0].message", equalTo("trainingDuration must be greater than 0."))
+                .body("transactionId", not(nullValue()));
+
+        given().contentType(ContentType.JSON).body(Map.of("firstName", "", "lastName", ""))
+                .when().post("/api/v1/trainees")
+                .then().statusCode(400)
+                .body("detail", equalTo("Correct the listed fields and try again."))
+                .body("errors.field", equalTo(List.of("firstName", "lastName")))
+                .body("errors.message", equalTo(List.of("firstName must contain a non-whitespace character.",
+                        "lastName must contain a non-whitespace character.")));
+
+        String submittedValue = "private.fixture.value";
+        given().contentType(ContentType.JSON)
+                .body(Map.of("firstName", "Ana", "lastName", "Rojas", "specialization", submittedValue))
+                .when().post("/api/v1/trainers")
+                .then().statusCode(400)
+                .body("detail", equalTo("Choose a training specialization from the catalog."))
+                .body("errors[0].field", equalTo("specialization"))
+                .body("errors[0].code", equalTo("UnsupportedValue"))
+                .body("errors[0].message",
+                        equalTo("specialization does not match an entry in the training type catalog."))
+                .body(not(containsString(submittedValue)));
     }
 
     @Test

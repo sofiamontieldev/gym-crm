@@ -2,6 +2,7 @@ package com.epam.gymcrm.service;
 
 import com.epam.gymcrm.dao.UserDAO;
 import com.epam.gymcrm.exception.AuthenticationException;
+import com.epam.gymcrm.exception.InvalidRequestFieldException;
 import com.epam.gymcrm.model.User;
 import com.epam.gymcrm.monitoring.GymMetrics;
 import com.epam.gymcrm.security.JwtToken;
@@ -56,7 +57,7 @@ public class AuthenticationService {
         Instant now = clock.instant();
         user.resetExpiredLoginBlock(now);
         if (user.isLoginBlocked(now)) {
-            log.warn("SECURITY_LOGIN_FAILURE username={} reason=temporarily_locked", username);
+            log.warn("SECURITY_LOGIN_FAILURE reason=temporarily_locked");
             throw new AuthenticationException(AUTHENTICATION_FAILED);
         }
 
@@ -64,23 +65,23 @@ public class AuthenticationService {
             boolean locked = user.registerFailedLogin(
                     now, MAXIMUM_FAILED_LOGINS, LOGIN_LOCK_DURATION);
             if (locked) {
-                log.warn("SECURITY_ACCOUNT_LOCKED username={} durationMinutes={}",
-                        username, LOGIN_LOCK_DURATION.toMinutes());
+                log.warn("SECURITY_ACCOUNT_LOCKED subjectId={} durationMinutes={}",
+                        user.getId(), LOGIN_LOCK_DURATION.toMinutes());
             } else {
-                log.warn("SECURITY_LOGIN_FAILURE username={} attempt={}",
-                        username, user.getFailedLoginAttempts());
+                log.warn("SECURITY_LOGIN_FAILURE subjectId={} attempt={}",
+                        user.getId(), user.getFailedLoginAttempts());
             }
             throw new AuthenticationException(AUTHENTICATION_FAILED);
         }
 
         if (!user.isActive()) {
-            log.warn("SECURITY_LOGIN_FAILURE username={} reason=inactive", username);
+            log.warn("SECURITY_LOGIN_FAILURE reason=inactive");
             throw new AuthenticationException(AUTHENTICATION_FAILED);
         }
 
         user.recordSuccessfulLogin();
         JwtToken token = jwtTokenService.issue(user);
-        log.info("SECURITY_LOGIN_SUCCESS username={}", username);
+        log.info("SECURITY_LOGIN_SUCCESS subjectId={}", user.getId());
         return token;
     }
 
@@ -88,7 +89,7 @@ public class AuthenticationService {
     public User authenticate(String username, String password) {
         User user = verifyCredentials(username, password);
         if (!user.isActive()) {
-            log.warn("Authentication rejected for inactive username {}", username);
+            log.warn("SECURITY_AUTHENTICATION_REJECTED reason=inactive");
             throw new AuthenticationException("User is inactive");
         }
         return user;
@@ -113,11 +114,12 @@ public class AuthenticationService {
     public void changePassword(String username, String currentPassword, String newPassword) {
         User user = verifyCredentials(username, currentPassword);
         if (newPassword == null || newPassword.length() != 10) {
-            throw new IllegalArgumentException("newPassword must contain exactly 10 characters");
+            throw new InvalidRequestFieldException("newPassword", "Size",
+                    "The new password must contain exactly 10 characters.");
         }
         user.changePassword(passwordEncoder.encode(newPassword));
         gymMetrics.passwordChanged(user.getRole());
-        log.info("Password changed for username {}", username);
+        log.info("SECURITY_PASSWORD_CHANGED");
     }
 
     @Transactional
@@ -125,11 +127,11 @@ public class AuthenticationService {
         User user = userDAO.findByIdForUpdate(userId)
                 .orElseThrow(() -> new AuthenticationException(AUTHENTICATION_FAILED));
         user.incrementSecurityVersion();
-        log.info("SECURITY_LOGOUT username={} scope=all_tokens", user.getUsername());
+        log.info("SECURITY_LOGOUT subjectId={} scope=all_tokens", user.getId());
     }
 
     private static AuthenticationException rejectedAuthentication(String username) {
-        log.warn("SECURITY_LOGIN_FAILURE username={} reason=invalid_credentials", username);
+        log.warn("SECURITY_LOGIN_FAILURE reason=invalid_credentials");
         return new AuthenticationException(AUTHENTICATION_FAILED);
     }
 }
