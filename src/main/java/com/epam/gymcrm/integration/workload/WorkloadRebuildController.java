@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Map;
+import java.util.UUID;
 
 @RestController
 @Profile("task2")
@@ -18,12 +19,12 @@ import java.util.Map;
 class WorkloadRebuildController {
 
     private final WorkloadSnapshotSource source;
-    private final WorkloadRestClient client;
+    private final WorkloadJmsClient client;
     private final WorkloadOutboxStore outbox;
     private final WorkloadMaintenance maintenance;
     private final byte[] key;
 
-    WorkloadRebuildController(WorkloadSnapshotSource source, WorkloadRestClient client, WorkloadOutboxStore outbox,
+    WorkloadRebuildController(WorkloadSnapshotSource source, WorkloadJmsClient client, WorkloadOutboxStore outbox,
                               WorkloadMaintenance maintenance, @Value("${gym.workload.rebuild-key:}") String key) {
         this.source = source;
         this.client = client;
@@ -39,7 +40,9 @@ class WorkloadRebuildController {
         }
         return maintenance.rebuild(() -> {
             var cut = source.capture();
-            client.replaceProjection(cut.snapshot());
+            UUID rebuildId = UUID.nameUUIDFromBytes(("workload-rebuild:" + cut.cutoff())
+                    .getBytes(StandardCharsets.UTF_8));
+            client.replaceProjection(new WorkloadPayloads.Rebuild(rebuildId, cut.cutoff(), cut.snapshot()));
             outbox.markSnapshotApplied(cut.cutoff());
             return Map.of("trainers", cut.snapshot().trainers().size(), "trainings", cut.snapshot().trainings().size());
         });

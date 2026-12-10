@@ -46,8 +46,7 @@ class WorkloadAgendaIntegrationTest {
     @Autowired TrainerService trainers;
     @Autowired PlatformTransactionManager transactions;
 
-    @MockitoBean WorkloadRestClient client;
-    @MockitoBean WorkloadServiceTokens tokens;
+    @MockitoBean WorkloadJmsClient client;
     @MockitoBean Clock clock;
 
     @BeforeEach
@@ -58,8 +57,8 @@ class WorkloadAgendaIntegrationTest {
 
     @Test
     void publishesEachDeletedSessionWithItsOriginalIdentityAndDuration() {
-        var trainer = trainers.registerTrainer("Ada", "Coach", "FITNESS").username();
-        var secondTrainer = trainers.registerTrainer("Lina", "Coach", "FITNESS").username();
+        var trainer = trainers.registerTrainer("Ana", "Rojas", "FITNESS").username();
+        var secondTrainer = trainers.registerTrainer("Lina", "Mora", "FITNESS").username();
         var deleted = trainees.registerTrainee("Luis", "Test", null, null).username();
         var retained = trainees.registerTrainee("Sara", "Test", null, null).username();
         clearInvocations(client);
@@ -95,7 +94,7 @@ class WorkloadAgendaIntegrationTest {
 
     @Test
     void retriesCommittedTrainingWithTheSameOperationId() {
-        var trainer = trainers.registerTrainer("Morgan", "Coach", "FITNESS").username();
+        var trainer = trainers.registerTrainer("Santiago", "Mejía", "FITNESS").username();
         var trainee = trainees.registerTrainee("Ana", "Test", null, null).username();
         clearInvocations(client);
 
@@ -120,7 +119,7 @@ class WorkloadAgendaIntegrationTest {
 
     @Test
     void rollsBackAgendaAndOutboxTogether() {
-        var trainer = trainers.registerTrainer("Robin", "Coach", "FITNESS").username();
+        var trainer = trainers.registerTrainer("Camila", "Pardo", "FITNESS").username();
         var trainee = trainees.registerTrainee("Leo", "Test", null, null).username();
         clearInvocations(client);
 

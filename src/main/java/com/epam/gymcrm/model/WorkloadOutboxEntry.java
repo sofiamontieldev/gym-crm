@@ -1,5 +1,8 @@
 package com.epam.gymcrm.model;
 
+import com.epam.gymcrm.integration.reports.EventType;
+import com.epam.gymcrm.integration.reports.TrainerStatus;
+import com.epam.gymcrm.integration.reports.TrainerWorkloadEvent;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -19,7 +22,7 @@ import java.util.UUID;
         name = "ix_workload_outbox_due", columnList = "delivery_state,available_at,lease_until"))
 public class WorkloadOutboxEntry {
 
-    public enum Kind { ADD, DELETE, PROFILE }
+    public enum Kind { ADD, DELETE, PROFILE, REPORT_ADD, REPORT_PROFILE }
 
     public enum DeliveryState { PENDING, SENT, REJECTED }
 
@@ -34,7 +37,7 @@ public class WorkloadOutboxEntry {
     private String transactionId;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 8)
+    @Column(nullable = false, length = 16)
     private Kind kind;
 
     @Column(name = "training_id")
@@ -90,6 +93,16 @@ public class WorkloadOutboxEntry {
     public static WorkloadOutboxEntry profile(String username, String firstName, String lastName, boolean active,
                                               String transactionId, Instant now) {
         return new WorkloadOutboxEntry(Kind.PROFILE, username, firstName, lastName, active, transactionId, now);
+    }
+
+    public static WorkloadOutboxEntry report(TrainerWorkloadEvent event, String transactionId, Instant now) {
+        Kind kind = event.eventType() == EventType.TRAINING_ADDED ? Kind.REPORT_ADD : Kind.REPORT_PROFILE;
+        var entry = new WorkloadOutboxEntry(kind, event.trainerUsername(), event.trainerFirstName(),
+                event.trainerLastName(), event.trainerStatus() == TrainerStatus.ACTIVE, transactionId, now);
+        entry.operationId = event.eventId().toString();
+        entry.trainingDate = event.trainingDate();
+        entry.trainingDuration = event.trainingDuration();
+        return entry;
     }
 
     private WorkloadOutboxEntry(Kind kind, String username, String firstName, String lastName, boolean active,

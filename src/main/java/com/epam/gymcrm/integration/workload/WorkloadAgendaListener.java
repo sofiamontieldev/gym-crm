@@ -8,7 +8,8 @@ import com.epam.gymcrm.model.WorkloadOutboxEntry;
 import com.epam.gymcrm.model.WorkloadOutboxEntry.Kind;
 import org.slf4j.MDC;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.context.annotation.Profile;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
@@ -22,7 +23,7 @@ import java.util.List;
 import java.util.UUID;
 
 @Component
-@Profile("task2")
+@ConditionalOnExpression("${gym.integrations.reports.enabled:false} || ${gym.integrations.workload.enabled:false}")
 class WorkloadAgendaListener {
 
     private final WorkloadOutboxStore outbox;
@@ -30,23 +31,31 @@ class WorkloadAgendaListener {
     private final WorkloadMaintenance maintenance;
     private final ApplicationEventPublisher events;
     private final Clock clock;
+    private final boolean workloadMode;
 
     WorkloadAgendaListener(WorkloadOutboxStore outbox, WorkloadDispatcher dispatcher,
-                           WorkloadMaintenance maintenance, ApplicationEventPublisher events, Clock clock) {
+                           WorkloadMaintenance maintenance, ApplicationEventPublisher events, Clock clock,
+                           @Value("${gym.integrations.workload.enabled:false}") boolean workloadMode) {
         this.outbox = outbox;
         this.dispatcher = dispatcher;
         this.maintenance = maintenance;
         this.events = events;
         this.clock = clock;
+        this.workloadMode = workloadMode;
     }
 
     @EventListener
     public void trainingAdded(WorkloadEvents.TrainingAdded event) {
-        append(List.of(WorkloadOutboxEntry.training(Kind.ADD, event.training(), transactionId(), clock.instant())));
+        if (workloadMode) {
+            append(List.of(WorkloadOutboxEntry.training(Kind.ADD, event.training(), transactionId(), clock.instant())));
+        }
     }
 
     @EventListener
     public void traineeDeleted(WorkloadEvents.TraineeDeleted event) {
+        if (!workloadMode) {
+            return;
+        }
         String transactionId = transactionId();
         var now = clock.instant();
         var cancellations = event.trainee().getTrainings().stream()
@@ -58,8 +67,10 @@ class WorkloadAgendaListener {
     }
 
     @EventListener
-    public void trainerChanged(TrainerWorkloadEvent event) {
-        if (event.eventType() == EventType.TRAINER_STATUS_CHANGED) {
+    public void reportEvent(TrainerWorkloadEvent event) {
+        if (!workloadMode) {
+            append(List.of(WorkloadOutboxEntry.report(event, transactionId(), clock.instant())));
+        } else if (event.eventType() == EventType.TRAINER_STATUS_CHANGED) {
             append(List.of(WorkloadOutboxEntry.profile(event.trainerUsername(), event.trainerFirstName(),
                     event.trainerLastName(), event.trainerStatus() == TrainerStatus.ACTIVE,
                     transactionId(), clock.instant())));
@@ -74,24 +85,19 @@ class WorkloadAgendaListener {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void sendAfterCommit(StoredChanges changes) {
         long start = System.nanoTime();
-        String outcome = "applied";
+
         for (long id : changes.ids()) {
             if (System.nanoTime() - start >= Duration.ofMillis(1800).toNanos()) {
-                outcome = "pending";
                 break;
             }
             WorkloadDispatcher.Result result = dispatcher.deliver(id);
             if (result == WorkloadDispatcher.Result.PENDING) {
-                outcome = "pending";
                 break;
             }
-            if (result == WorkloadDispatcher.Result.REJECTED) {
-                outcome = "failed";
-            }
         }
-        if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes
+        if (workloadMode && RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes
                 && attributes.getResponse() != null) {
-            attributes.getResponse().setHeader("X-Workload-Sync", outcome);
+            attributes.getResponse().setHeader("X-Workload-Sync", "pending");
         }
     }
 

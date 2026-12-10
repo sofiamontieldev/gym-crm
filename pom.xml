@@ -17,6 +17,8 @@
 
     <properties>
         <java.version>21</java.version>
+        <unitTestArgLine></unitTestArgLine>
+    <testcontainers.version>1.21.4</testcontainers.version>
         <maven.compiler.showDeprecation>true</maven.compiler.showDeprecation>
         <maven.compiler.failOnWarning>true</maven.compiler.failOnWarning>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
@@ -24,7 +26,6 @@
         <mockito.version>5.25.0</mockito.version>
         <springdoc.version>3.2.1</springdoc.version>
         <spring-cloud.version>2026.0.0</spring-cloud.version>
-        <resilience4j.version>2.4.0</resilience4j.version>
         <rest-assured.version>7.0.0</rest-assured.version>
         <jacoco.version>0.8.16</jacoco.version>
     </properties>
@@ -42,21 +43,17 @@
     </dependencyManagement>
 
     <dependencies>
+    <dependency>
+      <groupId>org.testcontainers</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <version>${testcontainers.version}</version>
+      <scope>test</scope>
+    </dependency>
         <dependency>
             <groupId>org.springframework.cloud</groupId>
             <artifactId>spring-cloud-starter-netflix-eureka-client</artifactId>
         </dependency>
 
-        <dependency>
-            <groupId>org.springframework.cloud</groupId>
-            <artifactId>spring-cloud-starter-loadbalancer</artifactId>
-        </dependency>
-
-        <dependency>
-            <groupId>io.github.resilience4j</groupId>
-            <artifactId>resilience4j-circuitbreaker</artifactId>
-            <version>${resilience4j.version}</version>
-        </dependency>
         <dependency>
             <groupId>org.springframework</groupId>
             <artifactId>spring-orm</artifactId>
@@ -85,11 +82,6 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-jdbc</artifactId>
-        </dependency>
-
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-restclient</artifactId>
         </dependency>
 
         <dependency>
@@ -172,6 +164,45 @@
 
     <build>
         <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <argLine>@{unitTestArgLine}</argLine>
+                    <excludes>
+                        <exclude>**/*IntegrationTest.java</exclude>
+                        <exclude>**/SpringContextTest.java</exclude>
+                        <exclude>**/WebApplicationContextTest.java</exclude>
+                        <exclude>**/TrainingTypeInitializerTest.java</exclude>
+                        <exclude>**/*DAOTest.java</exclude>
+                        <exclude>**/HibernatePersistenceTest.java</exclude>
+                    </excludes>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-failsafe-plugin</artifactId>
+                <version>3.5.4</version>
+                <configuration>
+                    <includes>
+                        <include>**/*IT.java</include>
+                        <include>**/*IntegrationTest.java</include>
+                        <include>**/SpringContextTest.java</include>
+                        <include>**/WebApplicationContextTest.java</include>
+                        <include>**/TrainingTypeInitializerTest.java</include>
+                        <include>**/*DAOTest.java</include>
+                        <include>**/HibernatePersistenceTest.java</include>
+                    </includes>
+                </configuration>
+                <executions>
+                    <execution>
+                        <goals>
+                            <goal>integration-test</goal>
+                            <goal>verify</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
 
             <plugin>
                 <groupId>org.springframework.boot</groupId>
@@ -181,6 +212,11 @@
             <plugin>
                 <groupId>org.jacoco</groupId>
                 <artifactId>jacoco-maven-plugin</artifactId>
+                <configuration>
+                    <propertyName>unitTestArgLine</propertyName>
+                    <destFile>${project.build.directory}/jacoco-unit.exec</destFile>
+                    <dataFile>${project.build.directory}/jacoco-unit.exec</dataFile>
+                </configuration>
                 <version>${jacoco.version}</version>
                 <executions>
                     <execution>

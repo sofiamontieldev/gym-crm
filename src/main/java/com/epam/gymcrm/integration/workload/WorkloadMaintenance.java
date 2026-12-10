@@ -1,6 +1,5 @@
 package com.epam.gymcrm.integration.workload;
 
-import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -9,7 +8,6 @@ import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.Supplier;
 
 @Component
-@Profile("task2")
 class WorkloadMaintenance {
 
     private final ReentrantReadWriteLock lock = new ReentrantReadWriteLock(true);
