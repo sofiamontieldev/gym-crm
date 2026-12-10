@@ -2,10 +2,15 @@
 target/
 /data/
 .env
+.env.*
+!.env.example
 /.workload-keys/
-/docs/
+/docs/*
+!/docs/messaging-operations.md
+!/docs/messaging-contracts.md
 /scripts/*
 !/scripts/new-workload-keys.ps1
+!/scripts/DeadLetterOperator.java
 !.mvn/wrapper/maven-wrapper.jar
 !**/src/main/**/target/
 !**/src/test/**/target/
