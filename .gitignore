@@ -8,6 +8,7 @@ target/
 /docs/*
 !/docs/messaging-operations.md
 !/docs/messaging-contracts.md
+!/docs/GUIA-ARRANQUE.md
 /scripts/*
 !/scripts/new-workload-keys.ps1
 !/scripts/DeadLetterOperator.java

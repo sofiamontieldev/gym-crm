@@ -1,78 +1,28 @@
 # Gym CRM
 
-REST API built with Java 21, Spring Boot, and Hibernate. It registers trainees and trainers, manages their profiles, and schedules training sessions. In the integrated Docker setup, CRM stores the schedule in MySQL and uses Eureka to find Gym Workload, which calculates each trainer's monthly workload.
+CRM exposes the public API for accounts, scheduling, and trainer reports. It stores the schedule in MySQL and uses ActiveMQ Classic for both JMS integration modes. In task2, Workload consumes changes and queries. In Reports mode, Reports handles trainer events and queries.
 
-## Run with Docker Compose
+## Quick start with Docker Compose
 
-Use Docker with Compose v2 or later and PowerShell 7. Run the commands from the **gym-crm** root. Place [gym-workload](https://github.com/sofiamontieldev/gym-workload) beside **gym-crm**. Compose builds the images from both repositories and the `discovery-server` module included in CRM.
+Start Docker and place `gym-workload` and `gym-reports` beside `gym-crm`. From `gym-crm`, copy [.env.example](.env.example) to `.env` and set the passwords and keys for your environment.
 
-```text
-projects/
-├── gym-crm/
-└── gym-workload/
+**CRM with Workload**
+
+```sh
+docker compose --profile task2 up --build -d --wait --scale gym-workload=2 main-task2
 ```
 
-### 1. Create the environment file
+On a fresh database, run the protected [initial rebuild](docs/messaging-operations.md#workload-with-two-consumers). The report endpoint returns `503` until Workload applies the first snapshot.
 
-In your file explorer or editor, duplicate [`.env.example`](.env.example) and rename the copy to `.env`. Keep it next to `compose.yaml` in the `gym-crm` root. The template contains working values for local testing. Docker Compose loads `.env` automatically, and Git ignores the copy.
+**CRM with Reports**
 
-The template includes MongoDB credentials for the optional Reports stack.
-
-### 2. Build and start the services
-
-```powershell
-& .\scripts\new-workload-keys.ps1
-$env:WORKLOAD_REBUILD_KEY = (Get-Content .\.workload-keys\rebuild.key -Raw).Trim()
-
-docker compose --profile task2 up --build -d --wait main-task2
-docker compose --profile task2 ps
+```sh
+docker compose up --build -d --wait --scale reports=2 main
 ```
 
-Compose mounts the RSA private key in CRM to sign service tokens and the public key in Workload to verify them. The script stores the keys in `.workload-keys`, which Git ignores.
+In either mode, check [CRM health](http://127.0.0.1:8080/actuator/health) at the configured CRM port and use the CRM API for scheduling and report queries. Stop the current stack with `docker compose down` (include `--profile task2` for Workload) before switching modes.
 
-| Service | Local links | Purpose |
-| --- | --- | --- |
-| CRM | [Swagger UI](http://localhost:8080/swagger-ui/index.html) · [Health](http://localhost:8080/actuator/health) | Accounts, scheduling, and reports |
-| Workload | [Swagger UI](http://localhost:18082/swagger-ui/index.html) · [Health](http://localhost:18082/actuator/health) | Monthly trainer workload |
-| Eureka | [Dashboard](http://localhost:18761) | Service registry |
-
-MySQL runs on the Compose network. To change the published ports, set `GYM_TASK2_PORT`, `GYM_WORKLOAD_PORT`, or `GYM_EUREKA_PORT` in `.env` and update the URLs you use.
-
-### 3. Load the schedule into Workload
-
-Wait until Eureka lists **GYM-CRM** and **GYM-WORKLOAD** as `UP`. Run this command in the same session on the first start and after each Workload restart. Workload stores its totals in memory and returns HTTP `503` for report requests until it receives the schedule.
-
-```powershell
-$crm = 'http://localhost:8080'
-Invoke-RestMethod -Method Post -Uri "$crm/internal/workload/rebuild" `
-    -Headers @{ 'X-Workload-Rebuild-Key' = $env:WORKLOAD_REBUILD_KEY }
-```
-
-If you open a new terminal, reload the rebuild key with the command from step 2. The endpoint returns HTTP `200` with the number of trainers and training sessions loaded. With an empty database, expect:
-
-```json
-{"trainers": 0, "trainings": 0}
-```
-
-To view the logs or stop the stack, run the relevant command from `gym-crm`.
-
-```powershell
-docker compose --profile task2 logs --tail=80 main-task2 gym-workload eureka
-docker compose --profile task2 down
-```
-
-The MySQL volume retains the schedule after the stack stops.
-
-### Optional Reports stack with ActiveMQ and MongoDB
-
-Place [gym-reports](https://github.com/sofiamontieldev/gym-reports) beside `gym-crm` and use the `.env` from step 1. Start one stack at a time because both publish CRM on port 8080 by default.
-
-```powershell
-docker compose up --build -d --wait main
-docker compose ps
-```
-
-Compose starts CRM on port 8080 and Reports on port 8081, along with MySQL, MongoDB, and ActiveMQ. CRM publishes workload changes through ActiveMQ and reads totals from Reports. Run `docker compose down` to stop this stack.
+Use the [Windows startup guide](docs/GUIA-ARRANQUE.md) for the Docker launcher and the [Postman guide](postman/pruebas-manuales-postman.md) for manual regression tests. See the [messaging operations guide](docs/messaging-operations.md) for rebuilds, manual DLQ recovery and automated checks, and the [JMS contracts](docs/messaging-contracts.md) for message examples.
 
 ## Run CRM without Docker
 
