@@ -90,8 +90,7 @@ class TrainingServiceTest {
         assertSame(fitness, training.getTrainingType());
         assertEquals("Morning Fitness", training.getTrainingName());
         verify(trainingDAO).save(training);
-        verify(workloadEventEmitter).trainingAdded(
-                trainer, LocalDate.of(2026, 10, 5), 60);
+        verify(workloadEventEmitter).agendaTrainingAdded(training);
         verify(gymMetrics).trainingCreated("FITNESS");
     }
 
@@ -174,7 +173,7 @@ class TrainingServiceTest {
         when(authenticationService.authenticate("Valentina.Rojas", "Abc1234567"))
                 .thenReturn(trainee.getUser());
         when(traineeDAO.findByUsername("Valentina.Rojas")).thenReturn(Optional.of(trainee));
-        when(traineeDAO.findByUsername("Persona.Inexistente")).thenReturn(Optional.empty());
+        when(traineeDAO.findByUsername("Elisa.Montoya")).thenReturn(Optional.empty());
         when(trainerDAO.findByUsername("Andres.Gomez")).thenReturn(Optional.of(trainer));
         when(trainingTypeDAO.findByName("UNKNOWN")).thenReturn(Optional.empty());
 
@@ -193,7 +192,7 @@ class TrainingServiceTest {
                 () -> trainingService.createTraining(
                         "Valentina.Rojas",
                         "Abc1234567",
-                        "Persona.Inexistente",
+                        "Elisa.Montoya",
                         "Andres.Gomez",
                         "Morning Fitness",
                         "FITNESS",

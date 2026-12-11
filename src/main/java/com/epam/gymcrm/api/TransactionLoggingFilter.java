@@ -23,8 +23,8 @@ public class TransactionLoggingFilter extends OncePerRequestFilter {
 
     public static final String TRANSACTION_ID = "transactionId";
     public static final String HEADER = "X-Transaction-Id";
+    public static final String LOG_ID = "logTransactionId";
     private static final Pattern SAFE_ID = Pattern.compile("[A-Za-z0-9._-]{1,64}");
-    private static final String LOG_ID = "logTransactionId";
     private static final Logger log = LoggerFactory.getLogger(TransactionLoggingFilter.class);
 
     @Override
@@ -37,8 +37,8 @@ public class TransactionLoggingFilter extends OncePerRequestFilter {
         String transactionId = resolveTransactionId(suppliedId);
         long started = System.nanoTime();
         MDC.put(TRANSACTION_ID, transactionId);
-        MDC.put(LOG_ID, transactionId.equals(suppliedId) && !isUuid(suppliedId)
-                ? UUID.randomUUID().toString() : transactionId);
+        MDC.put(LOG_ID, isUuid(transactionId)
+                ? UUID.fromString(transactionId).toString() : UUID.randomUUID().toString());
         response.setHeader(HEADER, transactionId);
         try {
             filterChain.doFilter(request, response);

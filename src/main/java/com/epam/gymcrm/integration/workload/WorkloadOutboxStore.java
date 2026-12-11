@@ -31,8 +31,22 @@ class WorkloadOutboxStore {
     @Transactional(propagation = Propagation.MANDATORY)
     List<Long> append(List<WorkloadOutboxEntry> entries) {
         var session = sessions.getCurrentSession();
+        lockAgenda();
         entries.forEach(session::persist);
         return entries.stream().map(WorkloadOutboxEntry::id).toList();
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    void lockAgenda() {
+        // Take the same row lock before allocating outbox IDs or opening the snapshot's read view.
+        sessions.getCurrentSession().doWork(connection -> {
+            String sql = connection.getMetaData().getDatabaseProductName().equals("H2")
+                    ? "merge into workload_agenda_fence (id) key (id) values (1)"
+                    : "insert into workload_agenda_fence (id) values (1) on duplicate key update id = 1";
+            try (var statement = connection.prepareStatement(sql)) {
+                statement.executeUpdate();
+            }
+        });
     }
 
     @Transactional(readOnly = true, propagation = Propagation.REQUIRES_NEW)
@@ -86,14 +100,14 @@ class WorkloadOutboxStore {
     }
 
     @Transactional
-    void markSnapshotApplied(long cutoff) {
+    void markSnapshotApplied(long cutoff, Set<Kind> kinds) {
         sessions.getCurrentSession().createMutationQuery("""
                 update WorkloadOutboxEntry set deliveryState = :sent, leaseId = null, leaseUntil = null
                 where id <= :cutoff and deliveryState <> :sent and kind in :kinds
                 """)
                 .setParameter("sent", DeliveryState.SENT)
                 .setParameter("cutoff", cutoff)
-                .setParameter("kinds", Set.of(Kind.ADD, Kind.DELETE, Kind.PROFILE))
+                .setParameter("kinds", kinds)
                 .executeUpdate();
     }
 

@@ -79,7 +79,6 @@ public class TrainingService {
 
         trainingDAO.save(training);
         workloadEventEmitter.agendaTrainingAdded(training);
-        workloadEventEmitter.trainingAdded(trainer, trainingDate, trainingDuration);
         gymMetrics.trainingCreated(training.getTrainingType().getName());
         log.info("Training created trainingId={}", training.getId());
         return training;
@@ -105,7 +104,6 @@ public class TrainingService {
                 trainingDuration);
         trainingDAO.save(training);
         workloadEventEmitter.agendaTrainingAdded(training);
-        workloadEventEmitter.trainingAdded(trainer, trainingDate, trainingDuration);
         gymMetrics.trainingCreated(training.getTrainingType().getName());
         log.info("Training created trainingId={}", training.getId());
         return training;

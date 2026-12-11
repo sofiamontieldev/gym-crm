@@ -4,6 +4,7 @@ package com.epam.gymcrm.integration.workload;
 import com.epam.gymcrm.exception.ReportsUnavailableException;
 import com.epam.gymcrm.exception.ResourceNotFoundException;
 import com.epam.gymcrm.exception.WorkloadUnavailableException;
+import com.epam.gymcrm.api.TransactionLoggingFilter;
 import com.epam.gymcrm.integration.reports.EventType;
 import com.epam.gymcrm.integration.reports.TrainerStatus;
 import com.epam.gymcrm.integration.reports.TrainerWorkloadEvent;
@@ -15,6 +16,7 @@ import jakarta.jms.JMSException;
 import jakarta.jms.TextMessage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.http.HttpStatus;
@@ -51,7 +53,8 @@ class WorkloadJmsClient implements WorkloadReader {
             @Value("${gym.messaging.trainer-workload-queue:trainer.workload}") String reportsChanges,
             @Value("${gym.messaging.workload-queries-queue:workload.queries}") String workloadQueries,
             @Value("${gym.messaging.reports-queries-queue:reports.queries}") String reportsQueries,
-            @Value("${gym.messaging.workload-rebuild-queue:workload.rebuild}") String rebuild,
+            @Value("${gym.messaging.workload-rebuild-queue:workload.rebuild}") String workloadRebuild,
+            @Value("${gym.messaging.reports-rebuild-queue:reports.rebuild}") String reportsRebuild,
             @Value("${gym.messaging.request-timeout:3s}") Duration timeout) {
         if (workloadMode == reportsMode || timeout.toMillis() < 1) {
             throw new IllegalArgumentException("Configure one JMS integration mode and a positive request timeout");
@@ -65,7 +68,7 @@ class WorkloadJmsClient implements WorkloadReader {
         this.workloadMode = workloadMode;
         this.changes = workloadMode ? workloadChanges : reportsChanges;
         this.queries = workloadMode ? workloadQueries : reportsQueries;
-        this.rebuild = rebuild;
+        this.rebuild = workloadMode ? workloadRebuild : reportsRebuild;
     }
 
     void deliver(WorkloadOutboxEntry entry) {
@@ -74,7 +77,12 @@ class WorkloadJmsClient implements WorkloadReader {
             var message = session.createTextMessage(body);
             message.setStringProperty("operationId", entry.operationId());
             if (!workloadMode) {
-                message.setStringProperty("_type", "trainer-workload-v1");
+                message.setStringProperty("_type", TrainerWorkloadEvent.JMS_TYPE);
+                message.setLongProperty("sequence", entry.id());
+                message.setStringProperty("transactionId", entry.transactionId());
+                if (entry.trainingId() != null) {
+                    message.setLongProperty("trainingId", entry.trainingId());
+                }
             }
             return message;
         });
@@ -94,12 +102,18 @@ class WorkloadJmsClient implements WorkloadReader {
     }
 
     private static TrainerWorkloadEvent reportEvent(WorkloadOutboxEntry entry) {
-        boolean profile = entry.kind() == Kind.REPORT_PROFILE;
-        return new TrainerWorkloadEvent(UUID.fromString(entry.operationId()),
-                profile ? EventType.TRAINER_STATUS_CHANGED : EventType.TRAINING_ADDED,
+        EventType type = switch (entry.kind()) {
+            case REPORT_ADD -> EventType.TRAINING_ADDED;
+            case REPORT_DELETE -> EventType.TRAINING_CANCELLED;
+            case REPORT_PROFILE -> EventType.TRAINER_STATUS_CHANGED;
+            default -> throw new IllegalArgumentException("Outbox row does not belong to Reports");
+        };
+        return new TrainerWorkloadEvent(UUID.fromString(entry.operationId()), type, entry.id(),
+                UUID.fromString(entry.transactionId()),
                 entry.trainerUsername(), entry.trainerFirstName(), entry.trainerLastName(),
                 entry.active() ? TrainerStatus.ACTIVE : TrainerStatus.INACTIVE,
-                entry.trainingDate(), entry.trainingDuration(), profile ? entry.id() : null);
+                entry.trainingId(), entry.trainingDate(), entry.trainingDuration(),
+                entry.kind() == Kind.REPORT_PROFILE ? entry.id() : null);
     }
 
     @Override
@@ -112,6 +126,7 @@ class WorkloadJmsClient implements WorkloadReader {
         if (!payload.rebuildId().equals(ack.rebuildId()) || !Long.valueOf(payload.cutoff()).equals(ack.cutoff())) {
             throw unavailable(HttpStatus.BAD_GATEWAY, "Rebuild acknowledgement did not match the requested cut");
         }
+        log.info("JMS queue={} rebuildId={} cutoff={} result=confirmed", rebuild, payload.rebuildId(), payload.cutoff());
     }
 
     private <T> T request(String queue, Object payload, Class<T> responseType) {
@@ -121,6 +136,10 @@ class WorkloadJmsClient implements WorkloadReader {
             var received = requests.sendAndReceive(queue, session -> {
                 var message = session.createTextMessage(body);
                 message.setJMSCorrelationID(correlationId);
+                String transactionId = MDC.get(TransactionLoggingFilter.LOG_ID);
+                if (!workloadMode && transactionId != null) {
+                    message.setStringProperty("transactionId", transactionId);
+                }
                 return message;
             });
             if (received == null) {

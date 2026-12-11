@@ -34,10 +34,12 @@
                         <authorizationEntries>
                             <authorizationEntry queue="workload.>" read="workload,operator" write="crm,operator" admin="crm,workload,operator"/>
                             <authorizationEntry queue="reports.queries" read="reports,operator" write="crm,operator" admin="crm,reports,operator"/>
+                            <authorizationEntry queue="reports.rebuild" read="reports,operator" write="crm,operator" admin="crm,reports,operator"/>
                             <authorizationEntry queue="trainer.workload" read="reports,operator" write="crm,operator" admin="crm,reports,operator"/>
                             <authorizationEntry queue="DLQ.workload.>" read="operator" write="workload,operator" admin="workload,operator"/>
                             <authorizationEntry queue="DLQ.trainer.workload" read="operator" write="reports,operator" admin="reports,operator"/>
                             <authorizationEntry queue="DLQ.reports.queries" read="operator" write="reports,operator" admin="reports,operator"/>
+                            <authorizationEntry queue="DLQ.reports.rebuild" read="operator" write="reports,operator" admin="reports,operator"/>
                             <authorizationEntry topic="ActiveMQ.Advisory.>" read="crm,workload,reports,operator" write="crm,workload,reports,operator" admin="crm,workload,reports,operator"/>
                         </authorizationEntries>
                         <tempDestinationAuthorizationEntry>

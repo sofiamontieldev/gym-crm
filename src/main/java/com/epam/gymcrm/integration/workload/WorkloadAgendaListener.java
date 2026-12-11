@@ -1,9 +1,6 @@
 package com.epam.gymcrm.integration.workload;
 
 import com.epam.gymcrm.api.TransactionLoggingFilter;
-import com.epam.gymcrm.integration.reports.EventType;
-import com.epam.gymcrm.integration.reports.TrainerStatus;
-import com.epam.gymcrm.integration.reports.TrainerWorkloadEvent;
 import com.epam.gymcrm.model.WorkloadOutboxEntry;
 import com.epam.gymcrm.model.WorkloadOutboxEntry.Kind;
 import org.slf4j.MDC;
@@ -46,20 +43,17 @@ class WorkloadAgendaListener {
 
     @EventListener
     public void trainingAdded(WorkloadEvents.TrainingAdded event) {
-        if (workloadMode) {
-            append(List.of(WorkloadOutboxEntry.training(Kind.ADD, event.training(), transactionId(), clock.instant())));
-        }
+        Kind kind = workloadMode ? Kind.ADD : Kind.REPORT_ADD;
+        append(List.of(WorkloadOutboxEntry.training(kind, event.training(), transactionId(), clock.instant())));
     }
 
     @EventListener
     public void traineeDeleted(WorkloadEvents.TraineeDeleted event) {
-        if (!workloadMode) {
-            return;
-        }
+        Kind kind = workloadMode ? Kind.DELETE : Kind.REPORT_DELETE;
         String transactionId = transactionId();
         var now = clock.instant();
         var cancellations = event.trainee().getTrainings().stream()
-                .map(training -> WorkloadOutboxEntry.training(Kind.DELETE, training, transactionId, now))
+                .map(training -> WorkloadOutboxEntry.training(kind, training, transactionId, now))
                 .toList();
         if (!cancellations.isEmpty()) {
             append(cancellations);
@@ -67,14 +61,9 @@ class WorkloadAgendaListener {
     }
 
     @EventListener
-    public void reportEvent(TrainerWorkloadEvent event) {
-        if (!workloadMode) {
-            append(List.of(WorkloadOutboxEntry.report(event, transactionId(), clock.instant())));
-        } else if (event.eventType() == EventType.TRAINER_STATUS_CHANGED) {
-            append(List.of(WorkloadOutboxEntry.profile(event.trainerUsername(), event.trainerFirstName(),
-                    event.trainerLastName(), event.trainerStatus() == TrainerStatus.ACTIVE,
-                    transactionId(), clock.instant())));
-        }
+    public void profileChanged(WorkloadEvents.TrainerProfileChanged event) {
+        Kind kind = workloadMode ? Kind.PROFILE : Kind.REPORT_PROFILE;
+        append(List.of(WorkloadOutboxEntry.profile(kind, event.trainer(), transactionId(), clock.instant())));
     }
 
     private void append(List<WorkloadOutboxEntry> entries) {
@@ -102,7 +91,7 @@ class WorkloadAgendaListener {
     }
 
     private static String transactionId() {
-        String value = MDC.get(TransactionLoggingFilter.TRANSACTION_ID);
+        String value = MDC.get(TransactionLoggingFilter.LOG_ID);
         return value == null ? UUID.randomUUID().toString() : value;
     }
 

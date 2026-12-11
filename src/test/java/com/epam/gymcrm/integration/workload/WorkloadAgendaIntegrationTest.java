@@ -1,5 +1,6 @@
 package com.epam.gymcrm.integration.workload;
 
+import com.epam.gymcrm.api.TransactionLoggingFilter;
 import com.epam.gymcrm.exception.WorkloadUnavailableException;
 import com.epam.gymcrm.model.WorkloadOutboxEntry;
 import com.epam.gymcrm.model.WorkloadOutboxEntry.Kind;
@@ -22,6 +23,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -34,7 +36,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @SpringBootTest(properties = {"eureka.client.enabled=false", "gym.workload.background-delivery=false"})
-@ActiveProfiles({"test", "task2"})
+@ActiveProfiles({"test", "workload"})
 class WorkloadAgendaIntegrationTest {
 
     private static final Instant NOW = Instant.parse("2026-12-05T12:00:00Z");
@@ -59,20 +61,21 @@ class WorkloadAgendaIntegrationTest {
     void publishesEachDeletedSessionWithItsOriginalIdentityAndDuration() {
         var trainer = trainers.registerTrainer("Ana", "Rojas", "FITNESS").username();
         var secondTrainer = trainers.registerTrainer("Lina", "Mora", "FITNESS").username();
-        var deleted = trainees.registerTrainee("Luis", "Test", null, null).username();
-        var retained = trainees.registerTrainee("Sara", "Test", null, null).username();
+        var deleted = trainees.registerTrainee("Luis", "Mendoza", null, null).username();
+        var retained = trainees.registerTrainee("Sara", "Torres", null, null).username();
         clearInvocations(client);
 
         var cancelledId = trainings.createTraining(deleted, trainer, "Session", DATE, 45).getId();
         var secondCancelledId = trainings.createTraining(deleted, secondTrainer, "Other coach", DATE, 20).getId();
         var retainedId = trainings.createTraining(retained, trainer, "Session", DATE, 30).getId();
-        MDC.put("transactionId", "deletion-123");
+        String transactionId = UUID.randomUUID().toString();
+        MDC.put(TransactionLoggingFilter.LOG_ID, transactionId);
         try {
             trainees.deleteTrainee(deleted);
         } finally {
-            MDC.remove("transactionId");
+            MDC.remove(TransactionLoggingFilter.LOG_ID);
         }
-        trainees.deleteTrainee(trainees.registerTrainee("Empty", "Test", null, null).username());
+        trainees.deleteTrainee(trainees.registerTrainee("Elena", "Castillo", null, null).username());
 
         var entries = ArgumentCaptor.forClass(WorkloadOutboxEntry.class);
         verify(client, times(5)).deliver(entries.capture());
@@ -81,7 +84,7 @@ class WorkloadAgendaIntegrationTest {
                 .extracting(WorkloadOutboxEntry::trainingId)
                 .containsExactly(cancelledId, secondCancelledId, retainedId);
         assertThat(changes).filteredOn(entry -> entry.kind() == Kind.DELETE)
-                .allSatisfy(entry -> assertThat(entry.transactionId()).isEqualTo("deletion-123"))
+                .allSatisfy(entry -> assertThat(entry.transactionId()).isEqualTo(transactionId))
                 .extracting(WorkloadOutboxEntry::trainingId)
                 .containsExactlyInAnyOrder(cancelledId, secondCancelledId);
         assertThat(changes).filteredOn(entry -> entry.kind() == Kind.DELETE)
@@ -95,7 +98,7 @@ class WorkloadAgendaIntegrationTest {
     @Test
     void retriesCommittedTrainingWithTheSameOperationId() {
         var trainer = trainers.registerTrainer("Santiago", "Mejía", "FITNESS").username();
-        var trainee = trainees.registerTrainee("Ana", "Test", null, null).username();
+        var trainee = trainees.registerTrainee("Ana", "Navarro", null, null).username();
         clearInvocations(client);
 
         doThrow(new WorkloadUnavailableException(HttpStatus.GATEWAY_TIMEOUT, true, "timeout"))
@@ -120,7 +123,7 @@ class WorkloadAgendaIntegrationTest {
     @Test
     void rollsBackAgendaAndOutboxTogether() {
         var trainer = trainers.registerTrainer("Camila", "Pardo", "FITNESS").username();
-        var trainee = trainees.registerTrainee("Leo", "Test", null, null).username();
+        var trainee = trainees.registerTrainee("Leo", "Gutiérrez", null, null).username();
         clearInvocations(client);
 
         new TransactionTemplate(transactions).executeWithoutResult(status -> {

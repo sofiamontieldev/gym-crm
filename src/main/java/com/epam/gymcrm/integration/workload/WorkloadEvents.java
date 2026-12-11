@@ -1,6 +1,7 @@
 package com.epam.gymcrm.integration.workload;
 
 import com.epam.gymcrm.model.Trainee;
+import com.epam.gymcrm.model.Trainer;
 import com.epam.gymcrm.model.Training;
 
 public final class WorkloadEvents {
@@ -12,5 +13,8 @@ public final class WorkloadEvents {
     }
 
     public record TraineeDeleted(Trainee trainee) {
+    }
+
+    public record TrainerProfileChanged(Trainer trainer) {
     }
 }

@@ -4,9 +4,7 @@ package com.epam.gymcrm.integration.workload;
 import com.epam.gymcrm.dao.TrainerDAO;
 import com.epam.gymcrm.dao.TrainingDAO;
 import com.epam.gymcrm.exception.ForbiddenException;
-import com.epam.gymcrm.integration.reports.EventType;
-import com.epam.gymcrm.integration.reports.TrainerStatus;
-import com.epam.gymcrm.integration.reports.TrainerWorkloadEvent;
+import com.epam.gymcrm.api.TransactionLoggingFilter;
 import com.epam.gymcrm.model.Trainee;
 import com.epam.gymcrm.model.Trainer;
 import com.epam.gymcrm.model.Training;
@@ -20,6 +18,7 @@ import org.hibernate.query.MutationQuery;
 import org.hibernate.query.SelectionQuery;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.slf4j.MDC;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -54,7 +53,8 @@ class WorkloadOutboxTest {
 
     private static final Instant NOW = Instant.parse("2026-10-20T10:00:00Z");
     private static final LocalDate DATE = LocalDate.of(2026, 10, 20);
-    private static final String ANA = "ana.rojas";
+    private static final String TRAINER_USERNAME = "ana.rojas";
+    private static final String TRANSACTION = UUID.randomUUID().toString();
     private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
     private final WorkloadOutboxStore outbox = mock(WorkloadOutboxStore.class);
     private final WorkloadJmsClient client = mock(WorkloadJmsClient.class);
@@ -62,21 +62,41 @@ class WorkloadOutboxTest {
 
     @Test
     void schedulesOnlyTheActiveRouteAndRetriesWithTheSameAnaOperation() {
-        var entry = reportEntry(EventType.TRAINING_ADDED);
+        var entry = WorkloadOutboxEntry.training(Kind.REPORT_ADD, training(), TRANSACTION, NOW);
         var lease = new WorkloadOutboxStore.Lease(entry, "lease");
-        Set<Kind> kinds = Set.of(Kind.REPORT_ADD, Kind.REPORT_PROFILE);
+        Set<Kind> kinds = Set.of(Kind.REPORT_ADD, Kind.REPORT_DELETE, Kind.REPORT_PROFILE);
         when(outbox.due(NOW, 10, kinds)).thenReturn(List.of(12L));
         when(outbox.claim(12L, NOW, kinds)).thenReturn(Optional.of(lease), Optional.of(lease), Optional.empty());
         var metrics = new SimpleMeterRegistry();
         var reports = new WorkloadDispatcher(outbox, client, maintenance, metrics, clock, true, false);
-        doThrow(new IllegalStateException("broker down")).doNothing().when(client).deliver(entry);
+        doThrow(new IllegalStateException("broker down")).doAnswer(call -> {
+            assertThat(MDC.get(TransactionLoggingFilter.LOG_ID)).isEqualTo(TRANSACTION);
+            return null;
+        }).when(client).deliver(entry);
 
         reports.retryPending();
         verify(outbox).finish(eq(lease), eq(DeliveryState.PENDING), argThat(time -> time.isAfter(NOW)));
         assertThat(reports.deliver(12)).isEqualTo(WorkloadDispatcher.Result.SENT);
+        assertThat(MDC.get(TransactionLoggingFilter.LOG_ID)).isNull();
         verify(outbox).finish(lease, DeliveryState.SENT, NOW);
         assertThat(reports.deliver(12)).isEqualTo(WorkloadDispatcher.Result.PENDING);
         assertThat(metrics.counter("gym.workload.delivery", "result", "pending").count()).isEqualTo(1);
+    }
+
+    @Test
+    void retainsLegacyReportAddAsRejectedWhenTheClassIdentityIsMissing() {
+        var entry = mock(WorkloadOutboxEntry.class);
+        when(entry.kind()).thenReturn(Kind.REPORT_ADD);
+        when(entry.trainingId()).thenReturn(null);
+        when(entry.transactionId()).thenReturn(TRANSACTION);
+        var lease = new WorkloadOutboxStore.Lease(entry, "legacy");
+        Set<Kind> kinds = Set.of(Kind.REPORT_ADD, Kind.REPORT_DELETE, Kind.REPORT_PROFILE);
+        when(outbox.claim(12L, NOW, kinds)).thenReturn(Optional.of(lease));
+        var reports = new WorkloadDispatcher(outbox, client, maintenance, new SimpleMeterRegistry(), clock, false, false);
+
+        assertThat(reports.deliver(12)).isEqualTo(WorkloadDispatcher.Result.REJECTED);
+        verify(outbox).finish(lease, DeliveryState.REJECTED, NOW);
+        verify(client, never()).deliver(any());
     }
 
     @Test
@@ -92,8 +112,7 @@ class WorkloadOutboxTest {
 
         listener.trainingAdded(new WorkloadEvents.TrainingAdded(training));
         listener.traineeDeleted(new WorkloadEvents.TraineeDeleted(trainee));
-        listener.reportEvent(event(EventType.TRAINER_STATUS_CHANGED));
-        listener.reportEvent(event(EventType.TRAINING_ADDED));
+        listener.profileChanged(new WorkloadEvents.TrainerProfileChanged(trainer()));
         var entries = org.mockito.ArgumentCaptor.<List<WorkloadOutboxEntry>>captor();
         verify(outbox, org.mockito.Mockito.times(3)).append(entries.capture());
         assertThat(entries.getAllValues()).extracting(values -> values.getFirst().kind())
@@ -116,14 +135,21 @@ class WorkloadOutboxTest {
         ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
         var listener = new WorkloadAgendaListener(outbox, mock(WorkloadDispatcher.class),
                 mock(WorkloadMaintenance.class), events, clock, false);
-        var training = event(EventType.TRAINING_ADDED);
-        listener.reportEvent(training);
-        listener.trainingAdded(new WorkloadEvents.TrainingAdded(training()));
+        var training = training();
+        var trainee = mock(Trainee.class);
+        when(trainee.getTrainings()).thenReturn(Set.of(training));
+        listener.trainingAdded(new WorkloadEvents.TrainingAdded(training));
+        listener.traineeDeleted(new WorkloadEvents.TraineeDeleted(trainee));
+        listener.profileChanged(new WorkloadEvents.TrainerProfileChanged(training.getTrainer()));
         listener.traineeDeleted(new WorkloadEvents.TraineeDeleted(mock(Trainee.class)));
 
-        verify(outbox).append(argThat(entries -> entries.size() == 1
-                && entries.getFirst().kind() == Kind.REPORT_ADD
-                && entries.getFirst().operationId().equals(training.eventId().toString())));
+        var captured = ArgumentCaptor.<List<WorkloadOutboxEntry>>captor();
+        verify(outbox, org.mockito.Mockito.times(3)).append(captured.capture());
+        var entries = captured.getAllValues().stream().map(List::getFirst).toList();
+        assertThat(entries).extracting(WorkloadOutboxEntry::kind)
+                .containsExactly(Kind.REPORT_ADD, Kind.REPORT_DELETE, Kind.REPORT_PROFILE);
+        assertThat(entries).extracting(WorkloadOutboxEntry::trainingId).containsExactly(7L, 7L, null);
+        assertThat(entries).extracting(WorkloadOutboxEntry::operationId).doesNotHaveDuplicates();
     }
 
     @Test
@@ -137,14 +163,14 @@ class WorkloadOutboxTest {
         when(outbox.latestId()).thenReturn(17L);
         String key = "a".repeat(32);
         var controller = new WorkloadRebuildController(new WorkloadSnapshotSource(trainers, trainings, outbox),
-                client, outbox, maintenance, key);
+                client, outbox, maintenance, key, true);
 
         assertThatThrownBy(() -> controller.rebuild("invalid")).isInstanceOf(ForbiddenException.class);
         doThrow(new IllegalStateException("lost ack")).doNothing().when(client).replaceProjection(any());
         assertThatThrownBy(() -> controller.rebuild(key)).hasMessage("lost ack");
-        verify(outbox, never()).markSnapshotApplied(17);
+        verify(outbox, never()).markSnapshotApplied(17, Set.of(Kind.ADD, Kind.DELETE, Kind.PROFILE));
         assertThat(controller.rebuild(key)).containsEntry("trainers", 1).containsEntry("trainings", 1);
-        verify(outbox).markSnapshotApplied(17);
+        verify(outbox).markSnapshotApplied(17, Set.of(Kind.ADD, Kind.DELETE, Kind.PROFILE));
         var payloads = ArgumentCaptor.forClass(WorkloadPayloads.Rebuild.class);
         verify(client, org.mockito.Mockito.times(2)).replaceProjection(payloads.capture());
         assertThat(payloads.getAllValues().get(0)).isEqualTo(payloads.getAllValues().get(1));
@@ -191,25 +217,15 @@ class WorkloadOutboxTest {
         var lease = store.claim(12, NOW, kinds).orElseThrow();
         assertThat(lease.entry()).isSameAs(entry);
         store.finish(lease, DeliveryState.SENT, NOW);
-        store.markSnapshotApplied(12);
+        store.markSnapshotApplied(12, kinds);
         assertThat(store.claim(12, NOW, kinds)).isEmpty();
         verify(update, org.mockito.Mockito.times(2)).setParameter("lease", lease.id());
         verify(update).setParameter("cutoff", 12L);
     }
 
-    private static WorkloadOutboxEntry reportEntry(EventType type) {
-        return WorkloadOutboxEntry.report(event(type), "opaque-id", NOW);
-    }
-
-    private static TrainerWorkloadEvent event(EventType type) {
-        boolean training = type == EventType.TRAINING_ADDED;
-        return new TrainerWorkloadEvent(UUID.randomUUID(), type, ANA, "Ana", "Rojas",
-                TrainerStatus.ACTIVE, training ? DATE : null, training ? 45 : null);
-    }
-
     private static Trainer trainer() {
         Trainer trainer = mock(Trainer.class);
-        when(trainer.getUsername()).thenReturn(ANA);
+        when(trainer.getUsername()).thenReturn(TRAINER_USERNAME);
         when(trainer.getFirstName()).thenReturn("Ana");
         when(trainer.getLastName()).thenReturn("Rojas");
         when(trainer.isActive()).thenReturn(true);
