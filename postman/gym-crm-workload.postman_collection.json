@@ -17,7 +17,7 @@
     },
     {
       "key": "mode",
-      "value": "task2",
+      "value": "workload",
       "type": "string"
     },
     {
@@ -37,6 +37,21 @@
     },
     {
       "key": "trainee_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "second_trainee_username",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "second_trainee_password",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "second_trainee_token",
       "value": "",
       "type": "string"
     },
@@ -129,8 +144,8 @@
       ]
     },
     {
-      "name": "01 CRM · Preparar a Luz",
-      "description": "Ejecuta una vez por escenario. Crea una usuaria descartable.",
+      "name": "01 CRM · Preparar a Luz y Sara",
+      "description": "Ejecuta una vez por escenario. Luz conserva la clase de 60 minutos y Sara tiene la de 45 que se cancelará.",
       "item": [
         {
           "name": "01.1 Registrar a Luz",
@@ -221,19 +236,110 @@
               }
             }
           ]
+        },
+        {
+          "name": "01.3 Registrar a Sara",
+          "request": {
+            "method": "POST",
+            "url": "{{crm_base_url}}/api/v1/trainees",
+            "description": "**Esperado**\n\n201 y credenciales guardadas en variables locales.\n\n**Si falla**\n\nUn 400 indica campos inválidos. Un 5xx apunta al arranque o la base de CRM.",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"Sara\",\n  \"lastName\": \"Mora\",\n  \"dateOfBirth\": \"1995-04-12\",\n  \"address\": \"Bogotá\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", function () { pm.response.to.have.status(201); });",
+                  "pm.collectionVariables.unset('second_trainee_username');",
+                  "pm.collectionVariables.unset('second_trainee_password');",
+                  "pm.collectionVariables.unset('second_trainee_token');",
+                  "if (pm.response.code === 201) {",
+                  "    const body = pm.response.json();",
+                  "    pm.test(\"Devuelve credenciales para la cuenta nueva\", function () { pm.expect(body.username).to.be.a('string').and.not.be.empty; pm.expect(body.password).to.be.a('string').and.not.be.empty; });",
+                  "    pm.test(\"El alta evita caché de credenciales\", function () { pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store'); });",
+                  "    pm.collectionVariables.set('second_trainee_username', body.username);",
+                  "    pm.collectionVariables.set('second_trainee_password', body.password);",
+                  "    pm.test(\"Sara y Luz tienen usuarios distintos\", function () { pm.expect(body.username).not.to.equal(pm.variables.get('trainee_username')); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "01.4 Ingresar como Sara",
+          "request": {
+            "method": "POST",
+            "url": "{{crm_base_url}}/api/v1/auth/login",
+            "description": "**Esperado**\n\n200 y JWT guardado para las siguientes peticiones.\n\n**Si falla**\n\nUn 401 suele indicar credenciales viejas o un alta fallida.",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{second_trainee_username}}\",\n  \"password\": \"{{second_trainee_password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.collectionVariables.unset('second_trainee_token');",
+                  "if (pm.response.code === 200) {",
+                  "    const body = pm.response.json();",
+                  "    pm.test(\"Devuelve un token Bearer\", function () { pm.expect(body.accessToken).to.be.a('string').and.not.be.empty; pm.expect(body.tokenType).to.equal('Bearer'); pm.expect(body.expiresIn).to.be.above(0); });",
+                  "    pm.collectionVariables.set('second_trainee_token', body.accessToken);",
+                  "}"
+                ]
+              }
+            }
+          ]
         }
       ]
     },
     {
       "name": "02 Workload · Arranque en frío",
-      "description": "Solo task2 con un volumen nuevo. Necesita el token de Luz y la clave local. En una proyección ya inicializada omite toda esta carpeta.",
+      "description": "Solo en modo Workload con un volumen nuevo. Necesita el token de Luz y la clave local. En una proyección ya inicializada omite toda esta carpeta.",
       "item": [
         {
           "name": "02.1 Consultar antes del primer snapshot",
           "request": {
             "method": "GET",
             "url": "{{crm_base_url}}/api/v1/reports/trainers/postman-trainer-absent/workload",
-            "description": "**Esperado**\n\n503 antes de inicializar la proyección.\n\n**Si falla**\n\nUn 404 indica que ya existe un snapshot. Confirma `task2` y el volumen.",
+            "description": "**Esperado**\n\n503 antes de inicializar la proyección.\n\n**Si falla**\n\nUn 404 indica que ya existe un snapshot. Confirma `mode=workload` y el volumen.",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -652,11 +758,11 @@
           ]
         },
         {
-          "name": "03.8 Registrar clase de 45 minutos",
+          "name": "03.8 Registrar la clase de Luz de 60 minutos",
           "request": {
             "method": "POST",
             "url": "{{crm_base_url}}/api/v1/trainings",
-            "description": "**Esperado**\n\n200 con 45 minutos y tipo `YOGA`. En task2, `X-Workload-Sync: pending`.\n\n**Si falla**\n\nCon 4xx, revisa los usuarios y el JWT. El encabezado indica que el reporte puede tardar en actualizarse.",
+            "description": "**Esperado**\n\n200 con 60 minutos y tipo `YOGA`. En Workload, `X-Workload-Sync: pending`.\n\n**Si falla**\n\nCon 4xx, revisa los usuarios y el JWT. El encabezado indica que el reporte puede tardar en actualizarse.",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -671,55 +777,10 @@
               {
                 "key": "Content-Type",
                 "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"traineeUsername\": \"{{trainee_username}}\",\n  \"trainerUsername\": \"{{trainer_username}}\",\n  \"trainingName\": \"Yoga 45\",\n  \"trainingDate\": \"2026-10-20\",\n  \"trainingDuration\": 45\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
-                  "if (pm.response.code === 200) {",
-                  "    const body = pm.response.json();",
-                  "    pm.test(\"La agenda conserva duración y tipo\", function () { pm.expect(body).to.include({trainingDuration: 45, trainingType: 'YOGA', trainingDate: '2026-10-20'}); });",
-                  "    pm.test(\"El encabezado de task2 indica pendiente\", function () { if (pm.variables.get('mode') === 'task2') { pm.expect(pm.response.headers.get('X-Workload-Sync')).to.equal('pending'); } });",
-                  "}"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "03.9 Registrar clase de 60 minutos",
-          "request": {
-            "method": "POST",
-            "url": "{{crm_base_url}}/api/v1/trainings",
-            "description": "**Esperado**\n\n200 con 60 minutos y tipo `YOGA`. En task2, `X-Workload-Sync: pending`.\n\n**Si falla**\n\nCon 4xx, revisa los usuarios y el JWT. El encabezado indica que el reporte puede tardar en actualizarse.",
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{trainer_token}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "header": [
+              },
               {
-                "key": "Content-Type",
-                "value": "application/json"
+                "key": "X-Transaction-Id",
+                "value": "postman-nosql-first-class"
               }
             ],
             "body": {
@@ -742,7 +803,8 @@
                   "if (pm.response.code === 200) {",
                   "    const body = pm.response.json();",
                   "    pm.test(\"La agenda conserva duración y tipo\", function () { pm.expect(body).to.include({trainingDuration: 60, trainingType: 'YOGA', trainingDate: '2026-10-21'}); });",
-                  "    pm.test(\"El encabezado de task2 indica pendiente\", function () { if (pm.variables.get('mode') === 'task2') { pm.expect(pm.response.headers.get('X-Workload-Sync')).to.equal('pending'); } });",
+                  "    pm.test(\"El encabezado de Workload indica pendiente\", function () { if (pm.variables.get('mode') === 'workload') { pm.expect(pm.response.headers.get('X-Workload-Sync')).to.equal('pending'); } });",
+                  "    pm.test(\"CRM devuelve el identificador HTTP de la primera clase\", function () { pm.expect(pm.response.headers.get('X-Transaction-Id')).to.equal('postman-nosql-first-class'); });",
                   "}"
                 ]
               }
@@ -750,11 +812,79 @@
           ]
         },
         {
-          "name": "03.10 Listar la agenda de Luz con filtros",
+          "name": "03.9 Ver la primera clase en el reporte",
+          "request": {
+            "method": "GET",
+            "url": "{{crm_base_url}}/api/v1/reports/trainers/{{trainer_username}}/workload?year=2026&month=10",
+            "description": "200 con los primeros 60 minutos y 1,00 hora de octubre. En Reports el acumulado aparece al publicar el alta.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{trainer_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "header": []
+          }
+        },
+        {
+          "name": "03.10 Registrar la clase de Sara de 45 minutos",
+          "request": {
+            "method": "POST",
+            "url": "{{crm_base_url}}/api/v1/trainings",
+            "description": "**Esperado**\n\n200 con 45 minutos y tipo `YOGA`. En Workload, `X-Workload-Sync: pending`.\n\n**Si falla**\n\nCon 4xx, revisa los usuarios y el JWT. El encabezado indica que el reporte puede tardar en actualizarse.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{trainer_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"traineeUsername\": \"{{second_trainee_username}}\",\n  \"trainerUsername\": \"{{trainer_username}}\",\n  \"trainingName\": \"Yoga 45\",\n  \"trainingDate\": \"2026-10-20\",\n  \"trainingDuration\": 45\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "if (pm.response.code === 200) {",
+                  "    const body = pm.response.json();",
+                  "    pm.test(\"La agenda conserva duración y tipo\", function () { pm.expect(body).to.include({trainingDuration: 45, trainingType: 'YOGA', trainingDate: '2026-10-20'}); });",
+                  "    pm.test(\"El encabezado de Workload indica pendiente\", function () { if (pm.variables.get('mode') === 'workload') { pm.expect(pm.response.headers.get('X-Workload-Sync')).to.equal('pending'); } });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "03.11 Listar la clase de Luz",
           "request": {
             "method": "GET",
             "url": "{{crm_base_url}}/api/v1/trainees/{{trainee_username}}/trainings?fromDate=2026-10-20&toDate=2026-10-21&trainerName={{trainer_username}}&trainingType=YOGA",
-            "description": "**Esperado**\n\n200 con las dos clases, de 45 y 60 minutos.\n\n**Si falla**\n\nSi aparece una clase extra, confirma que no enviaste un alta dos veces.",
+            "description": "200 con solo la clase de 60 minutos.",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -776,7 +906,7 @@
                   "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
                   "if (pm.response.code === 200) {",
                   "    const body = pm.response.json();",
-                  "    pm.test(\"La agenda devuelve ambas clases\", function () { pm.expect(body.map(function (training) { return training.trainingDuration; })).to.have.members([45, 60]); });",
+                  "    pm.test(\"La agenda de Luz tiene su clase de 60 minutos\", function () { pm.expect(body.map(function (training) { return training.trainingDuration; })).to.deep.equal([60]); });",
                   "}"
                 ]
               }
@@ -784,10 +914,44 @@
           ]
         },
         {
-          "name": "03.11 Listar la agenda de Ana con filtros",
+          "name": "03.12 Listar la clase de Sara",
           "request": {
             "method": "GET",
-            "url": "{{crm_base_url}}/api/v1/trainers/{{trainer_username}}/trainings?fromDate=2026-10-20&toDate=2026-10-21&traineeName={{trainee_username}}",
+            "url": "{{crm_base_url}}/api/v1/trainees/{{second_trainee_username}}/trainings?fromDate=2026-10-20&toDate=2026-10-21&trainerName={{trainer_username}}&trainingType=YOGA",
+            "description": "200 con solo la clase de 45 minutos.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{second_trainee_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "header": []
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "if (pm.response.code === 200) {",
+                  "    const body = pm.response.json();",
+                  "    pm.test(\"La agenda de Sara tiene su clase de 45 minutos\", function () { pm.expect(body.map(function (training) { return training.trainingDuration; })).to.deep.equal([45]); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "03.13 Listar las dos clases de Ana",
+          "request": {
+            "method": "GET",
+            "url": "{{crm_base_url}}/api/v1/trainers/{{trainer_username}}/trainings?fromDate=2026-10-20&toDate=2026-10-21",
             "description": "**Esperado**\n\n200 con las dos clases, de 45 y 60 minutos.\n\n**Si falla**\n\nSi aparece una clase extra, confirma que no enviaste un alta dos veces.",
             "auth": {
               "type": "bearer",
@@ -821,14 +985,14 @@
     },
     {
       "name": "04 Reportes desde CRM · Ambos modos",
-      "description": "Usa Task2 o Reports según la variable mode. Tras un cambio, repite únicamente el GET si la proyección aún está pendiente.",
+      "description": "Usa Workload o Reports según la variable mode. Tras un cambio, repite únicamente el GET si la proyección aún está pendiente.",
       "item": [
         {
           "name": "04.1 Ver el total de octubre",
           "request": {
             "method": "GET",
             "url": "{{crm_base_url}}/api/v1/reports/trainers/{{trainer_username}}/workload?year=2026&month=10",
-            "description": "**Esperado**\n\n200 con 105 minutos. En task2 aparecen 1,75 horas. En Reports el campo de horas se omite.\n\n**Si falla**\n\nSi el total tarda, repite el GET. Con 503 persistente, revisa el snapshot y ActiveMQ.",
+            "description": "**Esperado**\n\n200 con 105 minutos y 1,75 horas en ambos modos.\n\n**Si falla**\n\nSi el total tarda, repite el GET. Con 503 persistente, revisa ActiveMQ y, en Workload, el snapshot.",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -840,24 +1004,7 @@
               ]
             },
             "header": []
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
-                  "if (pm.response.code === 200) {",
-                  "    const body = pm.response.json();",
-                  "    pm.test(\"Identidad y unidad del reporte\", function () { pm.expect(body.trainerUsername).to.equal(pm.variables.get('trainer_username')); pm.expect(body.unit).to.equal('MINUTES'); });",
-                  "    pm.test(\"Un periodo con 105 minutos\", function () { pm.expect(body.periods).to.have.lengthOf(1); pm.expect(body.periods[0]).to.include({year: 2026, month: 10, trainingDuration: 105}); });",
-                  "    pm.test(\"Formato del modo seleccionado\", function () { const mode = pm.variables.get('mode'); pm.expect(mode).to.be.oneOf(['task2', 'reports']); if (mode === 'task2') { pm.expect(body.periods[0].trainingHours).to.equal(1.75); } else { pm.expect(body.periods[0]).not.to.have.property('trainingHours'); } });",
-                  "}"
-                ]
-              }
-            }
-          ]
+          }
         },
         {
           "name": "04.2 Ver el año completo",
@@ -888,7 +1035,7 @@
                   "    const body = pm.response.json();",
                   "    pm.test(\"Identidad y unidad del reporte\", function () { pm.expect(body.trainerUsername).to.equal(pm.variables.get('trainer_username')); pm.expect(body.unit).to.equal('MINUTES'); });",
                   "    pm.test(\"Un periodo con 105 minutos\", function () { pm.expect(body.periods).to.have.lengthOf(1); pm.expect(body.periods[0]).to.include({year: 2026, month: 10, trainingDuration: 105}); });",
-                  "    pm.test(\"Formato del modo seleccionado\", function () { const mode = pm.variables.get('mode'); pm.expect(mode).to.be.oneOf(['task2', 'reports']); if (mode === 'task2') { pm.expect(body.periods[0].trainingHours).to.equal(1.75); } else { pm.expect(body.periods[0]).not.to.have.property('trainingHours'); } });",
+                  "    pm.test(\"Total en horas\", function () { pm.expect(body.periods[0].trainingHours).to.equal(1.75); });",
                   "}"
                 ]
               }
@@ -1101,31 +1248,13 @@
               ]
             },
             "header": []
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
-                  "if (pm.response.code === 200) {",
-                  "    const body = pm.response.json();",
-                  "    pm.test(\"Identidad y unidad del reporte\", function () { pm.expect(body.trainerUsername).to.equal(pm.variables.get('trainer_username')); pm.expect(body.unit).to.equal('MINUTES'); });",
-                  "    pm.test(\"Un periodo con 105 minutos\", function () { pm.expect(body.periods).to.have.lengthOf(1); pm.expect(body.periods[0]).to.include({year: 2026, month: 10, trainingDuration: 105}); });",
-                  "    pm.test(\"Formato del modo seleccionado\", function () { const mode = pm.variables.get('mode'); pm.expect(mode).to.be.oneOf(['task2', 'reports']); if (mode === 'task2') { pm.expect(body.periods[0].trainingHours).to.equal(1.75); } else { pm.expect(body.periods[0]).not.to.have.property('trainingHours'); } });",
-                  "    pm.test(\"El nombre actualizado llega al reporte\", function () { pm.expect(body.firstName).to.equal(\"Ana María\"); });",
-                  "}"
-                ]
-              }
-            }
-          ]
+          }
         }
       ]
     },
     {
-      "name": "05 Workload · Reconstrucción y baja",
-      "description": "Solo task2. Ejecuta después de la agenda y, si hiciste la caída opcional, después de recuperar ActiveMQ. Elimina a Luz y sus sesiones.",
+      "name": "05A Workload · Reconstrucción",
+      "description": "Solo en modo Workload. Ejecuta después de la agenda y, si hiciste la caída opcional, después de recuperar ActiveMQ.",
       "item": [
         {
           "name": "05.1 Reconstruir con la agenda guardada",
@@ -1222,7 +1351,48 @@
                   "    const body = pm.response.json();",
                   "    pm.test(\"Identidad y unidad del reporte\", function () { pm.expect(body.trainerUsername).to.equal(pm.variables.get('trainer_username')); pm.expect(body.unit).to.equal('MINUTES'); });",
                   "    pm.test(\"Un periodo con 105 minutos\", function () { pm.expect(body.periods).to.have.lengthOf(1); pm.expect(body.periods[0]).to.include({year: 2026, month: 10, trainingDuration: 105}); });",
-                  "    pm.test(\"Formato del modo seleccionado\", function () { const mode = pm.variables.get('mode'); pm.expect(mode).to.be.oneOf(['task2', 'reports']); if (mode === 'task2') { pm.expect(body.periods[0].trainingHours).to.equal(1.75); } else { pm.expect(body.periods[0]).not.to.have.property('trainingHours'); } });",
+                  "    pm.test(\"Total en horas\", function () { pm.expect(body.periods[0].trainingHours).to.equal(1.75); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "05B CRM · Cancelación en ambos modos",
+      "description": "Ejecuta con ActiveMQ activo. Elimina a Sara, cancela su clase de 45 minutos y conserva la clase de Luz.",
+      "item": [
+        {
+          "name": "05.4 Eliminar solo a Sara",
+          "request": {
+            "method": "DELETE",
+            "url": "{{crm_base_url}}/api/v1/trainees/{{second_trainee_username}}",
+            "description": "**Esperado**\n\n200 con `message: Trainee deleted`.\n\n**Si falla**\n\nCon 401, vuelve a ingresar como Sara antes de eliminarla.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{second_trainee_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "header": []
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "if (pm.response.code === 200) {",
+                  "    const body = pm.response.json();",
+                  "    pm.test(\"CRM confirma que eliminó a Sara\", function () { pm.expect(body.message).to.equal('Trainee deleted'); });",
+                  "    pm.test(\"El encabezado de Workload indica pendiente\", function () { if (pm.variables.get('mode') === 'workload') { pm.expect(pm.response.headers.get('X-Workload-Sync')).to.equal('pending'); } });",
                   "}"
                 ]
               }
@@ -1230,11 +1400,30 @@
           ]
         },
         {
-          "name": "05.4 Eliminar a Luz y cancelar sus clases",
+          "name": "05.5 Confirmar la cancelación en el reporte",
           "request": {
-            "method": "DELETE",
-            "url": "{{crm_base_url}}/api/v1/trainees/{{trainee_username}}",
-            "description": "**Esperado**\n\n200 con `message: Trainee deleted`.\n\n**Si falla**\n\nCon 401, vuelve a ingresar como Luz antes de eliminarla.",
+            "method": "GET",
+            "url": "{{crm_base_url}}/api/v1/reports/trainers/{{trainer_username}}/workload?year=2026&month=10",
+            "description": "200 con 60 minutos y 1,00 hora en octubre después de cancelar la clase de Sara. La clase de Luz sigue en el periodo.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{trainer_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "header": []
+          }
+        },
+        {
+          "name": "05.6 Confirmar que Luz conserva su clase",
+          "request": {
+            "method": "GET",
+            "url": "{{crm_base_url}}/api/v1/trainees/{{trainee_username}}/trainings?fromDate=2026-10-20&toDate=2026-10-21&trainerName={{trainer_username}}&trainingType=YOGA",
+            "description": "200 con solo la clase de 60 minutos.",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -1256,42 +1445,7 @@
                   "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
                   "if (pm.response.code === 200) {",
                   "    const body = pm.response.json();",
-                  "    pm.test(\"CRM confirma la eliminación\", function () { pm.expect(body.message).to.equal(\"Trainee deleted\"); });",
-                  "    pm.test(\"El encabezado de task2 indica pendiente\", function () { if (pm.variables.get('mode') === 'task2') { pm.expect(pm.response.headers.get('X-Workload-Sync')).to.equal('pending'); } });",
-                  "}"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "05.5 Confirmar la cancelación en el reporte",
-          "request": {
-            "method": "GET",
-            "url": "{{crm_base_url}}/api/v1/reports/trainers/{{trainer_username}}/workload?year=2026&month=10",
-            "description": "**Esperado**\n\n200 con cero minutos. El periodo puede quedar en cero o vacío si se reconstruyó después.\n\n**Si falla**\n\nSi aún quedan 105 minutos, repite el GET. Si persiste, revisa los eventos de cancelación.",
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{trainer_token}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "header": []
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
-                  "if (pm.response.code === 200) {",
-                  "    const body = pm.response.json();",
-                  "    pm.test(\"Octubre queda sin carga\", function () { pm.expect(body.periods).to.be.an('array'); pm.expect(body.periods.reduce(function (total, period) { return total + period.trainingDuration; }, 0)).to.equal(0); body.periods.forEach(function (period) { pm.expect(period.trainingHours).to.equal(0); }); });",
+                  "    pm.test(\"La agenda de Luz tiene su clase de 60 minutos\", function () { pm.expect(body.map(function (training) { return training.trainingDuration; })).to.deep.equal([60]); });",
                   "}"
                 ]
               }
@@ -1302,7 +1456,7 @@
     },
     {
       "name": "06 Opcional · Caída del broker",
-      "description": "Usa un entorno de prueba. Ejecuta tras la carpeta 04 y antes de la 05. Detén ActiveMQ para 06.1 a 06.3 y reinícialo antes de 06.4.",
+      "description": "Usa un entorno de prueba. Ejecuta tras la carpeta 04 y antes de la 05B. Detén ActiveMQ para 06.1 a 06.3 y reinícialo antes de 06.4.",
       "item": [
         {
           "name": "06.1 Registrar 45 minutos con ActiveMQ detenido",
@@ -1346,7 +1500,7 @@
                   "if (pm.response.code === 200) {",
                   "    const body = pm.response.json();",
                   "    pm.test(\"La agenda confirma noviembre\", function () { pm.expect(body).to.include({trainingDuration: 45, trainingDate: '2026-11-05'}); });",
-                  "    pm.test(\"El encabezado de task2 indica pendiente\", function () { if (pm.variables.get('mode') === 'task2') { pm.expect(pm.response.headers.get('X-Workload-Sync')).to.equal('pending'); } });",
+                  "    pm.test(\"El encabezado de Workload indica pendiente\", function () { if (pm.variables.get('mode') === 'workload') { pm.expect(pm.response.headers.get('X-Workload-Sync')).to.equal('pending'); } });",
                   "}"
                 ]
               }
@@ -1426,7 +1580,7 @@
           "request": {
             "method": "GET",
             "url": "{{crm_base_url}}/api/v1/reports/trainers/{{trainer_username}}/workload?year=2026&month=11",
-            "description": "**Esperado**\n\n200 y 45 minutos tras vaciar el pendiente. En task2 también 0,75 horas.\n\n**Si falla**\n\nSi sigue en 503, revisa ActiveMQ. Si responde con periodos vacíos, repite solo el GET y revisa el despachador.",
+            "description": "**Esperado**\n\n200 con 45 minutos y 0,75 horas tras vaciar el pendiente.\n\n**Si falla**\n\nSi sigue en 503, revisa ActiveMQ. Si responde con periodos vacíos, repite solo el GET y revisa el despachador.",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -1450,7 +1604,7 @@
                   "    const body = pm.response.json();",
                   "    pm.test(\"Identidad y unidad del reporte\", function () { pm.expect(body.trainerUsername).to.equal(pm.variables.get('trainer_username')); pm.expect(body.unit).to.equal('MINUTES'); });",
                   "    pm.test(\"Un periodo con 45 minutos\", function () { pm.expect(body.periods).to.have.lengthOf(1); pm.expect(body.periods[0]).to.include({year: 2026, month: 11, trainingDuration: 45}); });",
-                  "    pm.test(\"Formato del modo seleccionado\", function () { const mode = pm.variables.get('mode'); pm.expect(mode).to.be.oneOf(['task2', 'reports']); if (mode === 'task2') { pm.expect(body.periods[0].trainingHours).to.equal(0.75); } else { pm.expect(body.periods[0]).not.to.have.property('trainingHours'); } });",
+                  "    pm.test(\"Total en horas\", function () { pm.expect(body.periods[0].trainingHours).to.equal(0.75); });",
                   "}"
                 ]
               }
@@ -1518,6 +1672,55 @@
           ]
         }
       ]
+    }
+  ],
+  "event": [
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "const reportExpectations = {",
+          "    '03.9': { minutes: 60, hours: 1 },",
+          "    '04.1': { minutes: 105, hours: 1.75 },",
+          "    '04.8': { minutes: 105, hours: 1.75, firstName: 'Ana María' },",
+          "    '05.5': { minutes: 60, hours: 1 }",
+          "};",
+          "const expectedReport = reportExpectations[pm.info.requestName.split(' ')[0]];",
+          "if (expectedReport) {",
+          "    const trainerUsername = pm.variables.get('trainer_username');",
+          "    const deadline = Date.now() + 12000;",
+          "    const request = {",
+          "        url: pm.variables.replaceIn(pm.request.url.toString()),",
+          "        method: 'GET',",
+          "        header: { Authorization: 'Bearer ' + pm.variables.get('trainer_token') }",
+          "    };",
+          "    function checkReport(response) {",
+          "        const report = response?.code === 200 ? response.json() : null;",
+          "        const period = report?.periods?.[0];",
+          "        const ready = report?.trainerUsername === trainerUsername && report.unit === 'MINUTES' &&",
+          "            report.periods?.length === 1 && period.year === 2026 && period.month === 10 &&",
+          "            period.trainingDuration === expectedReport.minutes && period.trainingHours === expectedReport.hours &&",
+          "            (!expectedReport.firstName || report.firstName === expectedReport.firstName);",
+          "        const retryable = !response || [200, 404, 503, 504].includes(response.code);",
+          "        if (!ready && retryable && Date.now() < deadline) {",
+          "            setTimeout(() => pm.sendRequest(request, (error, nextResponse) => checkReport(error ? null : nextResponse)), 200);",
+          "            return;",
+          "        }",
+          "        pm.test('El GET autenticado devuelve HTTP 200', function () {",
+          "            pm.expect(response?.code, 'último estado HTTP').to.equal(200);",
+          "        });",
+          "        pm.test('El reporte refleja los minutos y las horas esperados', function () {",
+          "            pm.expect(ready, 'último reporte: ' + JSON.stringify(report)).to.equal(true);",
+          "        });",
+          "        if (ready) {",
+          "            console.log(trainerUsername + ': ' + period.trainingDuration + ' minutos / ' + period.trainingHours.toFixed(2) + ' horas');",
+          "        }",
+          "    }",
+          "    checkReport(pm.response);",
+          "}"
+        ]
+      }
     }
   ]
 }

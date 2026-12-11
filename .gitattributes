@@ -1,1 +1,2 @@
 docker/mysql/init-workload.sh text eol=lf
+postman/gym-crm-workload.postman_collection.json text eol=lf
