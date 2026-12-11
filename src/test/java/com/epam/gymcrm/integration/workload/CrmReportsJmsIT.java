@@ -30,7 +30,6 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.MongoDBContainer;
-import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import tools.jackson.databind.json.JsonMapper;
@@ -50,6 +49,9 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 
+import static com.epam.gymcrm.integration.workload.CrmReportsFixtures.OUTBOX_USER;
+import static com.epam.gymcrm.integration.workload.CrmReportsFixtures.javaProcess;
+import static com.epam.gymcrm.integration.workload.CrmReportsFixtures.stop;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -65,33 +67,22 @@ class CrmReportsJmsIT {
 
     private static final String CHANGES = "trainer.workload";
     private static final String DLQ = "DLQ." + CHANGES;
-    private static final String OUTBOX_DB = "gymcrm";
-    private static final String OUTBOX_USER = "crm_fixture";
     private static final String PASSWORD = ClassicBroker.PASSWORD;
     private static final LocalDate DATE = LocalDate.of(2026, 10, 20);
     private static final Duration WAIT = Duration.ofSeconds(20);
 
     @Container
-    static final GenericContainer<?> BROKER = ClassicBroker.container();
+    static final GenericContainer<?> BROKER = CrmReportsFixtures.broker();
 
     @Container
-    static final GenericContainer<?> MYSQL = new GenericContainer<>("mysql:8.4")
-            .withEnv("MYSQL_DATABASE", OUTBOX_DB).withEnv("MYSQL_USER", OUTBOX_USER)
-            .withEnv("MYSQL_PASSWORD", PASSWORD).withEnv("MYSQL_ROOT_PASSWORD", PASSWORD)
-            .withExposedPorts(3306).waitingFor(Wait.forLogMessage(".*ready for connections.*port: 3306.*\\n", 1));
+    static final GenericContainer<?> MYSQL = CrmReportsFixtures.mysql();
 
     @Container
-    static final MongoDBContainer MONGO = new MongoDBContainer("mongo:8.0");
+    static final MongoDBContainer MONGO = CrmReportsFixtures.mongo();
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
-        registry.add("spring.activemq.broker-url", () -> ClassicBroker.url(BROKER));
-        registry.add("spring.activemq.user", () -> "crm");
-        registry.add("spring.activemq.password", () -> PASSWORD);
-        registry.add("spring.datasource.url", CrmReportsJmsIT::outboxUrl);
-        registry.add("spring.datasource.username", () -> OUTBOX_USER);
-        registry.add("spring.datasource.password", () -> PASSWORD);
-        registry.add("spring.datasource.driver-class-name", () -> "com.mysql.cj.jdbc.Driver");
+        CrmReportsFixtures.registerCrmProperties(registry, BROKER, MYSQL);
     }
 
     @Autowired TrainerService trainers;
@@ -467,8 +458,10 @@ class CrmReportsJmsIT {
         var intact = takeOperation(broker, operation.operationId());
         String corrected = intact.getText();
         var correctedFile = Files.writeString(temporary.resolve("corrected.json"), corrected);
-        assertThat(crmLog.getAll()).contains("[" + operation.transactionId() + "]",
-                "operationId=" + operation.operationId() + " attempt=1 result=sent").doesNotContain("client-reference");
+        assertThat(crmLog.getAll().lines()).anySatisfy(line ->
+                assertThat(line).contains(" INFO ", "[" + operation.transactionId() + "]",
+                        "operationId=" + operation.operationId() + " attempt=1 result=sent"));
+        assertThat(crmLog.getAll()).doesNotContain("client-reference");
 
         Path reportLog = temporary.resolve("reports.log");
         var reports = startReports(reportLog);
@@ -499,7 +492,7 @@ class CrmReportsJmsIT {
                     "operationId=" + operation.operationId() + " type=TRAINING_ADDED result=duplicate", WAIT);
             assertThat(awaitMinutes(trainer, 165).periods().getFirst().trainingDuration()).isEqualTo(165);
             assertThat(Files.readAllLines(reportLog)).anySatisfy(line ->
-                    assertThat(line).contains("[tx:" + operation.transactionId() + "]",
+                    assertThat(line).contains(" INFO ", "[tx:" + operation.transactionId() + "]",
                             "operationId=" + operation.operationId(), "result=processed"));
 
             long wrongTrainingId = intact.getLongProperty("trainingId") + 1000;
@@ -616,31 +609,11 @@ class CrmReportsJmsIT {
     }
 
     private static void awaitReportsLog(Process reports, Path log, String content, Duration timeout) throws Exception {
-        long deadline = System.nanoTime() + timeout.toNanos();
-        String observed;
-        do {
-            observed = Files.readString(log);
-            if (observed.contains(content)) {
-                return;
-            }
-            assertThat(reports.isAlive()).as("Service exited before logging %s%n%s", content, observed).isTrue();
-            Thread.sleep(150);
-        } while (System.nanoTime() < deadline);
-        assertThat(observed).contains(content);
+        CrmReportsFixtures.awaitProcessLog(reports, log, content, timeout, output -> output.contains(content));
     }
 
     private Process startReports(Path log) throws Exception {
-        var jar = Path.of(System.getProperty("gym.reports.jar")).toAbsolutePath();
-        assertThat(jar).isRegularFile();
-        var process = javaProcess("-XX:ActiveProcessorCount=2", "-Xmx512m", "-jar", jar.toString(),
-                "--spring.main.web-application-type=none",
-                "--gym.reports.http.enabled=false");
-        process.environment().put("SPRING_PROFILES_ACTIVE", "docker");
-        process.environment().put("MONGODB_URI", MONGO.getReplicaSetUrl("gym_reports"));
-        process.environment().put("ACTIVEMQ_BROKER_URL", ClassicBroker.url(BROKER));
-        process.environment().put("ACTIVEMQ_USER", "reports");
-        process.environment().put("ACTIVEMQ_PASSWORD", PASSWORD);
-        return process.redirectOutput(log.toFile()).start();
+        return CrmReportsFixtures.launchReports(log, BROKER, MONGO);
     }
 
     private Process startReferenceWorkload(Path log) throws Exception {
@@ -670,7 +643,7 @@ class CrmReportsJmsIT {
         env.remove("GYM_DLQ_OUTBOX_USER");
         env.remove("GYM_DLQ_OUTBOX_PASSWORD");
         if (CHANGES.equals(source)) {
-            env.put("GYM_DLQ_OUTBOX_JDBC_URL", outboxUrl());
+            env.put("GYM_DLQ_OUTBOX_JDBC_URL", CrmReportsFixtures.outboxUrl(MYSQL));
             env.put("GYM_DLQ_OUTBOX_USER", OUTBOX_USER);
             env.put("GYM_DLQ_OUTBOX_PASSWORD", PASSWORD);
         }
@@ -687,25 +660,6 @@ class CrmReportsJmsIT {
 
     private String operatorLog() throws Exception {
         return Files.readString(temporary.resolve("operator.log"));
-    }
-
-    private static ProcessBuilder javaProcess(String... arguments) {
-        var command = new ArrayList<String>();
-        command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
-        command.addAll(List.of(arguments));
-        return new ProcessBuilder(command).redirectErrorStream(true);
-    }
-
-    private static void stop(Process process) throws InterruptedException {
-        process.destroy();
-        if (!process.waitFor(5, TimeUnit.SECONDS)) {
-            process.destroyForcibly().waitFor(5, TimeUnit.SECONDS);
-        }
-    }
-
-    private static String outboxUrl() {
-        return "jdbc:mysql://%s:%d/%s?useSSL=false&allowPublicKeyRetrieval=true&connectTimeout=5000&socketTimeout=5000"
-                .formatted(MYSQL.getHost(), MYSQL.getMappedPort(3306), OUTBOX_DB);
     }
 
     private record Outbox(long sequence, String operationId, String transactionId, String state, int attempts) {
