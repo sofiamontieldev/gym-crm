@@ -98,6 +98,8 @@ Run the test commands from the CRM root in a separate terminal.
 
 `mvn clean verify` requires Docker for integration tests. JaCoCo enforces 80% unit-test line coverage and writes the report to `target/site/jacoco/index.html`. To include the CRM–Reports acceptance and dead-letter queue tests, build Reports and supply `gym.reports.jar`. The Workload parity test also requires `gym.workload.jar`. [Commands to build and supply both JARs](docs/messaging-operations.md#test-commands)
 
+See the [Testing Guide](docs/testing.md) to run CRM component tests and CRM–Reports integration tests with Cucumber or select a single endpoint.
+
 ## Operate and contribute
 
 CRM exposes public `/actuator/health` and `/actuator/info` endpoints. `/actuator/metrics` and `/actuator/prometheus` require a Bearer token. Keep passwords and keys in local configuration. Use the internal `transactionId` to match CRM and Reports logs. [Messaging operations](docs/messaging-operations.md)
@@ -109,5 +111,5 @@ docker compose --env-file data/gym-postman-reports.env -p gym-postman-reports lo
 ```
 
 - `src/main/java/com/epam/gymcrm/` contains the API, agenda, and JMS integrations. `src/main/resources/` contains profile configuration.
-- `src/test/` contains unit and integration tests. `docs/` and `postman/` contain operating instructions and the end-to-end regression collection.
+- `src/test/` contains unit, component and integration tests. `docs/` and `postman/` contain operating instructions and the end-to-end regression collection.
 - Update the relevant contract and integration tests together when changing message fields or delivery behavior. The separate Workload deployment supports regression and parity checks. [JMS contracts](docs/messaging-contracts.md) · [Workload compatibility](docs/messaging-operations.md#workload-with-two-consumers)
