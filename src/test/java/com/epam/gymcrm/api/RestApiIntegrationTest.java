@@ -8,8 +8,11 @@ import io.restassured.response.Response;
 import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
@@ -21,6 +24,7 @@ import java.util.List;
 import java.util.Map;
 
 import static io.restassured.RestAssured.given;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.hasSize;
@@ -52,7 +56,8 @@ class RestApiIntegrationTest {
     }
 
     @Test
-    void executesTheCompleteRestTaskContractWithBearerTokens() {
+    @ExtendWith(OutputCaptureExtension.class)
+    void executesTheCompleteRestTaskContractWithBearerTokens(CapturedOutput output) {
         Response traineeRegistration = given()
                 .contentType(ContentType.JSON)
                 .body(Map.of(
@@ -199,6 +204,15 @@ class RestApiIntegrationTest {
         given().auth().oauth2(changedToken)
                 .when().delete("/api/v1/trainees/{username}", trainee)
                 .then().statusCode(200);
+
+        String logs = output.getAll();
+        assertThat(logs.lines()).anySatisfy(line ->
+                assertThat(line).contains(" INFO ", "HTTP POST /api/v1/trainings completed with status 200"));
+        assertThat(List.of(traineePassword, trainerPassword, changedPassword, traineeToken, trainerToken,
+                        changedToken, "24 Oak Street", "12 Pine Avenue", "Morning Yoga").stream()
+                .anyMatch(logs::contains))
+                .as("Successful HTTP logs omit passwords, issued tokens and private request content")
+                .isFalse();
     }
 
     @Test
@@ -328,14 +342,16 @@ class RestApiIntegrationTest {
     }
 
     @Test
-    void blocksAnAccountAfterThreeFailedLogins() {
+    @ExtendWith(OutputCaptureExtension.class)
+    void blocksAnAccountAfterThreeFailedLogins(CapturedOutput output) {
         Credentials credentials = registerTrainee("Bruna", "Castro");
+        String incorrectPassword = "Wrong12345";
 
         for (int attempt = 0; attempt < 3; attempt++) {
             given().contentType(ContentType.JSON)
                     .body(Map.of(
                             "username", credentials.username(),
-                            "password", "Wrong12345"))
+                            "password", incorrectPassword))
                     .when().post("/api/v1/auth/login")
                     .then().statusCode(401)
                     .body("detail", equalTo("Sign-in failed. Check your username and password and try again."));
@@ -347,6 +363,13 @@ class RestApiIntegrationTest {
                         "password", credentials.password()))
                 .when().post("/api/v1/auth/login")
                 .then().statusCode(401);
+
+        String logs = output.getAll();
+        assertThat(logs.lines()).anySatisfy(line ->
+                assertThat(line).contains(" WARN ", "HTTP POST /api/v1/auth/login completed with status 401"));
+        assertThat(List.of(incorrectPassword, credentials.password()).stream().anyMatch(logs::contains))
+                .as("Rejected sign-in logs omit both passwords")
+                .isFalse();
     }
 
     @Test
