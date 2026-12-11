@@ -23,6 +23,7 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.oauth2.jwt.BadJwtException;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtValidationException;
 import org.springframework.security.oauth2.server.resource.InvalidBearerTokenException;
 import org.springframework.security.web.DefaultSecurityFilterChain;
 import org.springframework.security.web.FilterChainProxy;
@@ -31,6 +32,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
@@ -50,10 +53,11 @@ class SecurityBoundaryTest {
     private final SecurityConfig configuration = new SecurityConfig();
 
     @Test
-    void issuesAnaJwtWithOpaqueSubjectAndRejectsRevokedState() {
+    void issuesAnaJwtWithOpaqueSubjectAndRejectsExpiredOrRevokedState() {
         var properties = securityProperties(Base64.getEncoder().encodeToString(new byte[32]));
         var key = configuration.jwtSecretKey(properties);
-        var issuer = new JwtTokenService(configuration.jwtEncoder(key), properties, Clock.systemUTC());
+        Clock clock = Clock.fixed(Instant.parse("2026-10-15T10:00:00Z"), ZoneOffset.UTC);
+        var issuer = new JwtTokenService(configuration.jwtEncoder(key), properties, clock);
         var user = mock(User.class);
         when(user.getId()).thenReturn(19L);
         when(user.isActive()).thenReturn(true);
@@ -62,11 +66,17 @@ class SecurityBoundaryTest {
         when(user.getSecurityVersion()).thenReturn(3L);
 
         var issued = issuer.issue(user);
-        var jwt = configuration.jwtDecoder(key, properties).decode(issued.value());
+        var jwt = configuration.jwtDecoder(key, properties, clock).decode(issued.value());
         assertThat(issued.expiresInSeconds()).isEqualTo(300);
+        assertThat(jwt.getIssuedAt()).isEqualTo(clock.instant());
+        assertThat(jwt.getExpiresAt()).isEqualTo(clock.instant().plus(Duration.ofMinutes(5)));
         assertThat(jwt.getSubject()).isEqualTo("19");
         assertThat(jwt.getAudience()).containsExactly("gym-api");
         assertThat(jwt.getClaims()).doesNotContainValue(TRAINER_USERNAME);
+        Clock expired = Clock.offset(clock, Duration.ofMinutes(7));
+        assertThatThrownBy(() -> configuration.jwtDecoder(key, properties, expired).decode(issued.value()))
+                .isInstanceOf(JwtValidationException.class)
+                .hasMessageContaining("expired");
 
         var users = mock(UserDAO.class);
         when(users.findById(19L)).thenReturn(Optional.of(user));
