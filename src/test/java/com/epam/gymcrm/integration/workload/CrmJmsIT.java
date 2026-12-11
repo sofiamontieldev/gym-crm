@@ -28,7 +28,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @Testcontainers
-@ActiveProfiles({"test", "task2"})
+@ActiveProfiles({"test", "workload"})
 @SpringBootTest(properties = {"eureka.client.enabled=false", "gym.messaging.request-timeout=2s"})
 class CrmJmsIT {
 
@@ -56,17 +56,17 @@ class CrmJmsIT {
     void correlatesAnaAndLuzRepliesInReverseArrivalOrder() throws Exception {
         JmsTemplate operator = ClassicBroker.operator(BROKER);
         try (var callers = Executors.newVirtualThreadPerTaskExecutor()) {
-            var ana = callers.submit(() -> reader.findWorkload("ana.rojas", 2026, 10));
+            var firstReply = callers.submit(() -> reader.findWorkload("ana.rojas", 2026, 10));
             Message first = operator.receive("workload.queries");
             assertThat(first).isNotNull();
-            var luz = callers.submit(() -> reader.findWorkload("luz.castro", null, null));
+            var secondReply = callers.submit(() -> reader.findWorkload("luz.castro", null, null));
             Message second = operator.receive("workload.queries");
             assertThat(second).isNotNull();
             assertThat(first.getJMSCorrelationID()).isNotEqualTo(second.getJMSCorrelationID());
             reply(operator, second, "luz.castro", "Luz", "Castro");
             reply(operator, first, "ana.rojas", "Ana", "Rojas");
-            assertThat(luz.get(5, TimeUnit.SECONDS).trainerUsername()).isEqualTo("luz.castro");
-            var report = ana.get(5, TimeUnit.SECONDS);
+            assertThat(secondReply.get(5, TimeUnit.SECONDS).trainerUsername()).isEqualTo("luz.castro");
+            var report = firstReply.get(5, TimeUnit.SECONDS);
             assertThat(report.trainerUsername()).isEqualTo("ana.rojas");
             assertThat(report.periods().getFirst().trainingHours()).isEqualByComparingTo("2.75");
         }
@@ -82,7 +82,7 @@ class CrmJmsIT {
         var docker = BROKER.getDockerClient();
         docker.stopContainerCmd(BROKER.getContainerId()).exec();
         try {
-            var saved = trainings.createTraining(trainee, trainer, "Clase", LocalDate.of(2026, 10, 20), 45);
+            var saved = trainings.createTraining(trainee, trainer, "Training", LocalDate.of(2026, 10, 20), 45);
             assertThat(trainings.selectTraineeTrainings(trainee, null, null, null, null))
                     .anyMatch(training -> training.getId().equals(saved.getId()));
             assertThatThrownBy(() -> reader.findWorkload(trainer, null, null))

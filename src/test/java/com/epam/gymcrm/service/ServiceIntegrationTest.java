@@ -98,7 +98,7 @@ class ServiceIntegrationTest {
                 "Camila",
                 "Restrepo",
                 LocalDate.of(1994, 8, 6),
-                "Laureles");
+                "104 Oak Avenue");
         Trainee trainee = registration.profile();
         String username = trainee.getUsername();
         String firstPassword = registration.password();

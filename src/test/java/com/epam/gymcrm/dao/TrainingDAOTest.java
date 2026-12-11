@@ -49,40 +49,40 @@ class TrainingDAOTest {
         TrainingType fitness = trainingTypeDAO.findByName("FITNESS").orElseThrow();
         TrainingType yoga = trainingTypeDAO.findByName("YOGA").orElseThrow();
 
-        Trainee valentina = trainee("Valentina", "Rojas", "Valentina.Rojas");
-        Trainee camila = trainee("Camila", "Rodriguez", "Camila.Rodriguez");
-        Trainer andres = trainer("Andres", "Gomez", "Andres.Gomez", fitness);
-        Trainer camilo = trainer("Camilo", "Restrepo", "Camilo.Restrepo", yoga);
+        Trainee firstTrainee = trainee("Valentina", "Rojas", "Valentina.Rojas");
+        Trainee secondTrainee = trainee("Camila", "Rodriguez", "Camila.Rodriguez");
+        Trainer fitnessTrainer = trainer("Andres", "Gomez", "Andres.Gomez", fitness);
+        Trainer yogaTrainer = trainer("Camilo", "Restrepo", "Camilo.Restrepo", yoga);
 
-        session.persist(valentina);
-        session.persist(camila);
-        session.persist(andres);
-        session.persist(camilo);
+        session.persist(firstTrainee);
+        session.persist(secondTrainee);
+        session.persist(fitnessTrainer);
+        session.persist(yogaTrainer);
 
         firstTraining = new Training(
-                valentina,
-                andres,
+                firstTrainee,
+                fitnessTrainer,
                 "Functional Strength Training",
                 fitness,
                 LocalDate.of(2026, 1, 10),
                 60);
         Training secondTraining = new Training(
-                valentina,
-                camilo,
+                firstTrainee,
+                yogaTrainer,
                 "Morning Yoga",
                 yoga,
                 LocalDate.of(2026, 1, 20),
                 45);
         Training thirdTraining = new Training(
-                valentina,
-                andres,
+                firstTrainee,
+                fitnessTrainer,
                 "Afternoon Cardio",
                 fitness,
                 LocalDate.of(2026, 2, 10),
                 50);
         Training otherTraineeTraining = new Training(
-                camila,
-                andres,
+                secondTrainee,
+                fitnessTrainer,
                 "Guided Resistance Training",
                 fitness,
                 LocalDate.of(2026, 1, 20),
@@ -147,7 +147,7 @@ class TrainingDAOTest {
 
         assertEquals(List.of("Guided Resistance Training"), names(filtered));
         assertTrue(trainingDAO.findByTrainerCriteria(
-                "Entrenador.Inexistente", null, null, null).isEmpty());
+                "Javier.Salazar", null, null, null).isEmpty());
     }
 
     private static List<String> names(List<Training> trainings) {
@@ -160,7 +160,7 @@ class TrainingDAOTest {
         return new Trainee(
                 user(firstName, lastName, username),
                 LocalDate.of(1995, 4, 12),
-                "Calle 10 # 20-30");
+                "20-30 Tenth Street");
     }
 
     private static Trainer trainer(

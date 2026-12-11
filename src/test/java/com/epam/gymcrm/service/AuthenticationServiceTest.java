@@ -114,7 +114,7 @@ class AuthenticationServiceTest {
 
     @Test
     void rejectsUnknownUsernameAndIncorrectPasswordWithoutExposingPassword() {
-        when(userDAO.findByUsername("Persona.Inexistente")).thenReturn(Optional.empty());
+        when(userDAO.findByUsername("Elisa.Montoya")).thenReturn(Optional.empty());
         when(userDAO.findByUsername("Valentina.Rojas")).thenReturn(Optional.of(user(true)));
 
         Logger logger = (Logger) LoggerFactory.getLogger(AuthenticationService.class);
@@ -128,7 +128,7 @@ class AuthenticationServiceTest {
             missingUser = assertThrows(
                     AuthenticationException.class,
                     () -> authenticationService.authenticate(
-                            "Persona.Inexistente",
+                            "Elisa.Montoya",
                             "Secret1234"));
             wrongPassword = assertThrows(
                     AuthenticationException.class,

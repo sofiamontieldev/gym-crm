@@ -154,12 +154,12 @@ class TraineeServiceTest {
                 "Valentina",
                 "Montoya",
                 LocalDate.of(1996, 5, 20),
-                "Laureles");
+                "104 Oak Avenue");
 
         assertSame(trainee, updated);
         assertEquals("Montoya", updated.getLastName());
         assertEquals("Valentina.Rojas", updated.getUsername());
-        assertEquals("Laureles", updated.getAddress());
+        assertEquals("104 Oak Avenue", updated.getAddress());
 
         traineeService.deactivateTrainee("Valentina.Rojas", "Abc1234567");
         assertThrows(

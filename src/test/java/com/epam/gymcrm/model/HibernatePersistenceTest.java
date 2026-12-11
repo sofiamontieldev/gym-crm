@@ -126,7 +126,7 @@ class HibernatePersistenceTest {
         Trainee trainee = new Trainee(
                 user("Luis", "Vega", "Luis.Vega"),
                 LocalDate.of(1990, 2, 3),
-                "Laureles");
+                "104 Oak Avenue");
 
         trainee.assignTrainer(trainer);
         trainee.assignTrainer(trainer);

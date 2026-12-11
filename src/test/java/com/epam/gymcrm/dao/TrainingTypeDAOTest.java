@@ -29,7 +29,7 @@ class TrainingTypeDAOTest {
         TrainingType yoga = trainingTypeDAO.findByName("YOGA").orElseThrow();
 
         assertEquals("YOGA", yoga.getName());
-        assertTrue(trainingTypeDAO.findByName("DESCONOCIDO").isEmpty());
+        assertTrue(trainingTypeDAO.findByName("UNKNOWN").isEmpty());
     }
 
     @Test

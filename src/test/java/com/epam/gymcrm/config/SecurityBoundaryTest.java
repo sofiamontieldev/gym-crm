@@ -44,7 +44,7 @@ import static org.mockito.Mockito.when;
 
 class SecurityBoundaryTest {
 
-    private static final String ANA = "ana.rojas";
+    private static final String TRAINER_USERNAME = "ana.rojas";
     private static final String REPORT = "/api/v1/reports/trainers/ana.rojas/workload";
     private static final String ORIGIN = "https://gym.example";
     private final SecurityConfig configuration = new SecurityConfig();
@@ -57,7 +57,7 @@ class SecurityBoundaryTest {
         var user = mock(User.class);
         when(user.getId()).thenReturn(19L);
         when(user.isActive()).thenReturn(true);
-        when(user.getUsername()).thenReturn(ANA);
+        when(user.getUsername()).thenReturn(TRAINER_USERNAME);
         when(user.getRole()).thenReturn(com.epam.gymcrm.model.UserRole.TRAINER);
         when(user.getSecurityVersion()).thenReturn(3L);
 
@@ -66,7 +66,7 @@ class SecurityBoundaryTest {
         assertThat(issued.expiresInSeconds()).isEqualTo(300);
         assertThat(jwt.getSubject()).isEqualTo("19");
         assertThat(jwt.getAudience()).containsExactly("gym-api");
-        assertThat(jwt.getClaims()).doesNotContainValue(ANA);
+        assertThat(jwt.getClaims()).doesNotContainValue(TRAINER_USERNAME);
 
         var users = mock(UserDAO.class);
         when(users.findById(19L)).thenReturn(Optional.of(user));
@@ -74,12 +74,12 @@ class SecurityBoundaryTest {
         var authentication = configuration.jwtAuthenticationConverter(validator).convert(jwt);
         var access = new ApiAccessService();
         access.requireActive(authentication);
-        access.requireActiveSelf(authentication, ANA);
+        access.requireActiveSelf(authentication, TRAINER_USERNAME);
         assertThat(access.requireActiveUserId(authentication)).isEqualTo(19L);
         assertThatThrownBy(() -> access.requireSelf(authentication, "luz.castro")).isInstanceOf(ForbiddenException.class);
         assertThatThrownBy(() -> access.requireActiveUserId(null)).isInstanceOf(AuthenticationException.class);
         assertThatThrownBy(() -> access.requireActive(null)).isInstanceOf(AuthenticationException.class);
-        assertThatThrownBy(() -> access.requireActive(new UsernamePasswordAuthenticationToken(ANA, "placeholder")))
+        assertThatThrownBy(() -> access.requireActive(new UsernamePasswordAuthenticationToken(TRAINER_USERNAME, "placeholder")))
                 .isInstanceOf(AuthenticationException.class);
 
         when(user.getSecurityVersion()).thenReturn(4L);

@@ -69,7 +69,7 @@ class TrainerDAOTest {
         Trainee trainee = new Trainee(
                 user("Valentina", "Rojas", "Valentina.Rojas", true),
                 LocalDate.of(1995, 4, 12),
-                "Carrera 7 # 45-12");
+                "45-12 Seventh Avenue");
 
         session.persist(assigned);
         session.persist(available);

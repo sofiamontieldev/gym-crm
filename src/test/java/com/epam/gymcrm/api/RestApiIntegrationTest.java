@@ -59,7 +59,7 @@ class RestApiIntegrationTest {
                         "firstName", "Elena",
                         "lastName", "Ramirez",
                         "dateOfBirth", "1996-03-04",
-                        "address", "Bogota"))
+                        "address", "24 Oak Street"))
                 .when().post("/api/v1/trainees")
                 .then().statusCode(201)
                 .header("Cache-Control", containsString("no-store"))
@@ -109,7 +109,7 @@ class RestApiIntegrationTest {
                 .body("firstName", equalTo("Elena"))
                 .body("lastName", equalTo("Ramirez"))
                 .body("dateOfBirth", equalTo("1996-03-04"))
-                .body("address", equalTo("Bogota"))
+                .body("address", equalTo("24 Oak Street"))
                 .body("active", equalTo(true))
                 .body("trainers", hasSize(0));
 
@@ -119,7 +119,7 @@ class RestApiIntegrationTest {
                         "firstName", "Elena",
                         "lastName", "Mendoza",
                         "dateOfBirth", "1996-03-04",
-                        "address", "Medellin",
+                        "address", "12 Pine Avenue",
                         "active", true))
                 .when().put("/api/v1/trainees/{username}", trainee)
                 .then().statusCode(200)
@@ -401,7 +401,7 @@ class RestApiIntegrationTest {
                 .setActive(true)
                 .build();
         sessionFactory.inTransaction(session ->
-                session.persist(new Trainee(replacement, LocalDate.of(1996, 3, 4), "Bogota")));
+                session.persist(new Trainee(replacement, LocalDate.of(1996, 3, 4), "24 Oak Street")));
 
         String replacementToken = login(credentials.username(), credentials.password());
         Jwt replacementJwt = jwtDecoder.decode(replacementToken);
@@ -474,7 +474,7 @@ class RestApiIntegrationTest {
                         "firstName", firstName,
                         "lastName", lastName,
                         "dateOfBirth", "1996-03-04",
-                        "address", "Bogota"))
+                        "address", "24 Oak Street"))
                 .when().post("/api/v1/trainees")
                 .then().statusCode(201)
                 .extract().response();

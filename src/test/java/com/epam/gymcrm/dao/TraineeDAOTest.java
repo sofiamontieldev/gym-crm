@@ -53,7 +53,7 @@ class TraineeDAOTest {
 
         Trainee found = traineeDAO.findByUsername("Valentina.Rojas").orElseThrow();
         assertEquals("Valentina", found.getFirstName());
-        assertTrue(traineeDAO.findByUsername("Persona.Inexistente").isEmpty());
+        assertTrue(traineeDAO.findByUsername("Elisa.Montoya").isEmpty());
     }
 
     @Test
@@ -100,7 +100,7 @@ class TraineeDAOTest {
         return new Trainee(
                 user("Valentina", "Rojas", "Valentina.Rojas"),
                 LocalDate.of(1995, 4, 12),
-                "Calle 10 # 20-30");
+                "20-30 Tenth Street");
     }
 
     private static Trainer trainer(

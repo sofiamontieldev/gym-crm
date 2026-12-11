@@ -41,8 +41,8 @@ class UserDAOTest {
 
     @Test
     void returnsEmptyForUnknownUsername() {
-        assertTrue(userDAO.findByUsername("Usuario.Inexistente").isEmpty());
-        assertFalse(userDAO.existsByUsername("Usuario.Inexistente"));
+        assertTrue(userDAO.findByUsername("Natalia.Vega").isEmpty());
+        assertFalse(userDAO.existsByUsername("Natalia.Vega"));
     }
 
     @Test
