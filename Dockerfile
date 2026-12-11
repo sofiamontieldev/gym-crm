@@ -24,7 +24,7 @@ USER spring
 
 EXPOSE 8080
 
-HEALTHCHECK --interval=10s --timeout=5s --start-period=30s --retries=5 \
+HEALTHCHECK --interval=10s --timeout=5s --start-period=120s --retries=5 \
     CMD curl --fail --silent --show-error "http://127.0.0.1:${SERVER_PORT:-8080}/actuator/health" || exit 1
 
 ENTRYPOINT ["java", "-jar", "/app/application.jar"]

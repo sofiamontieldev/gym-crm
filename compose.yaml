@@ -8,10 +8,8 @@ services:
       MYSQL_USER: ${MYSQL_USER}
       MYSQL_PASSWORD: ${MYSQL_PASSWORD}
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
-      WORKLOAD_DB_PASSWORD: ${WORKLOAD_DB_PASSWORD:?Set WORKLOAD_DB_PASSWORD}
     volumes:
       - mysql-data:/var/lib/mysql
-      - ./docker/mysql/init-workload.sh:/docker-entrypoint-initdb.d/init-workload.sh:ro
     networks:
       - gym-network
     healthcheck:
@@ -24,6 +22,18 @@ services:
 
   mongodb:
     image: mongo:8.0
+    entrypoint: ["/bin/bash", "-ec"]
+    command:
+      - |
+        key=/data/db/.gym-replica-key
+        if [ ! -s "$$key" ]; then
+          umask 077
+          head -c 756 /dev/urandom | base64 > "$$key.tmp"
+          mv "$$key.tmp" "$$key"
+        fi
+        chown mongodb:mongodb "$$key"
+        chmod 400 "$$key"
+        exec docker-entrypoint.sh mongod --replSet rs0 --bind_ip_all --keyFile "$$key"
     ports:
       - "127.0.0.1:${GYM_MONGO_PORT:-27018}:27017"
     environment:
@@ -37,9 +47,11 @@ services:
       - gym-network
     healthcheck:
       test: >-
-        mongosh --quiet --username "$${MONGO_INITDB_ROOT_USERNAME}"
-        --password "$${MONGO_INITDB_ROOT_PASSWORD}" --authenticationDatabase admin
-        --eval "db.adminCommand('ping').ok" | grep 1
+        mongosh 'mongodb://mongodb:27017/admin?directConnection=true' --quiet
+        --username "$${MONGO_INITDB_ROOT_USERNAME}" --password "$${MONGO_INITDB_ROOT_PASSWORD}"
+        --eval 'try { rs.status(); } catch (error) { if (error.code !== 94) throw error;
+        rs.initiate({_id: "rs0", members: [{_id: 0, host: "mongodb:27017"}]}); }
+        quit(db.hello().isWritablePrimary ? 0 : 1);'
       interval: 10s
       timeout: 5s
       retries: 10
@@ -67,14 +79,14 @@ services:
       - gym-network
     restart: unless-stopped
 
-  reports:
+  gym-reports:
     image: gym-reports:${GYM_IMAGE_TAG:-1.0}
     build:
       context: ../gym-reports
       dockerfile: Dockerfile
     environment:
       SPRING_PROFILES_ACTIVE: docker
-      MONGODB_URI: mongodb://${MONGO_ROOT_USER}:${MONGO_ROOT_PASSWORD}@mongodb:27017/gym_reports?authSource=admin
+      MONGODB_URI: mongodb://${MONGO_ROOT_USER}:${MONGO_ROOT_PASSWORD}@mongodb:27017/gym_reports?authSource=admin&replicaSet=rs0
       GYM_INTEGRATIONS_ACTIVEMQ_ENABLED: "true"
       ACTIVEMQ_BROKER_URL: "tcp://activemq:61616?connectionTimeout=1500&jms.connectResponseTimeout=1500&jms.sendTimeout=1500&jms.redeliveryPolicy.maximumRedeliveries=3&jms.redeliveryPolicy.initialRedeliveryDelay=1000&jms.redeliveryPolicy.redeliveryDelay=1000&jms.prefetchPolicy.queuePrefetch=1"
       ACTIVEMQ_USER: reports
@@ -91,7 +103,7 @@ services:
       - gym-network
     restart: unless-stopped
 
-  main:
+  gym-crm:
     image: gym-crm:${GYM_IMAGE_TAG:-1.0}
     build:
       context: .
@@ -107,6 +119,7 @@ services:
       ACTIVEMQ_USER: crm
       ACTIVEMQ_PASSWORD: ${ACTIVEMQ_CRM_PASSWORD:?Set ACTIVEMQ_CRM_PASSWORD}
       GYM_MESSAGING_REQUEST_TIMEOUT: ${GYM_MESSAGING_REQUEST_TIMEOUT:-3s}
+      WORKLOAD_REBUILD_KEY: ${WORKLOAD_REBUILD_KEY:-}
       GYM_JWT_SECRET: ${GYM_JWT_SECRET:?Set GYM_JWT_SECRET using the README setup}
       GYM_CORS_ALLOWED_ORIGINS: ${GYM_CORS_ALLOWED_ORIGINS:-}
     depends_on:
@@ -114,82 +127,10 @@ services:
         condition: service_healthy
       activemq:
         condition: service_healthy
-      reports:
+      gym-reports:
         condition: service_healthy
     networks:
       - gym-network
-    restart: unless-stopped
-
-  eureka:
-    profiles: [task2]
-    image: gym-discovery:${GYM_IMAGE_TAG:-1.0}
-    build:
-      context: ./discovery-server
-    ports:
-      - "127.0.0.1:${GYM_EUREKA_PORT:-18761}:${EUREKA_INTERNAL_PORT:-8761}"
-    environment:
-      SERVER_PORT: "${EUREKA_INTERNAL_PORT:-8761}"
-    networks: [gym-network]
-    restart: unless-stopped
-
-  gym-workload:
-    profiles: [task2]
-    image: gym-workload:${GYM_IMAGE_TAG:-1.0}
-    build:
-      context: ../gym-workload
-    environment:
-      SPRING_PROFILES_ACTIVE: docker
-      SERVER_PORT: "${WORKLOAD_INTERNAL_PORT:-8082}"
-      EUREKA_DEFAULT_ZONE: "http://eureka:${EUREKA_INTERNAL_PORT:-8761}/eureka/"
-      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/gym_workload?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
-      SPRING_DATASOURCE_USERNAME: gym_workload
-      SPRING_DATASOURCE_PASSWORD: ${WORKLOAD_DB_PASSWORD:?Set WORKLOAD_DB_PASSWORD}
-      ACTIVEMQ_BROKER_URL: "tcp://activemq:61616?connectionTimeout=1500&jms.connectResponseTimeout=1500&jms.sendTimeout=1500&jms.redeliveryPolicy.maximumRedeliveries=3&jms.redeliveryPolicy.initialRedeliveryDelay=1000&jms.redeliveryPolicy.redeliveryDelay=1000&jms.prefetchPolicy.queuePrefetch=1"
-      ACTIVEMQ_USER: workload
-      ACTIVEMQ_PASSWORD: ${ACTIVEMQ_WORKLOAD_PASSWORD:?Set ACTIVEMQ_WORKLOAD_PASSWORD}
-      WORKLOAD_LISTENER_CONCURRENCY: ${WORKLOAD_LISTENER_CONCURRENCY:-1}
-      WORKLOAD_LISTENER_MAX_CONCURRENCY: ${WORKLOAD_LISTENER_MAX_CONCURRENCY:-1}
-    depends_on:
-      eureka:
-        condition: service_healthy
-      mysql:
-        condition: service_healthy
-      activemq:
-        condition: service_healthy
-    networks: [gym-network]
-    restart: unless-stopped
-
-  main-task2:
-    profiles: [task2]
-    image: gym-crm:${GYM_IMAGE_TAG:-1.0}
-    build:
-      context: .
-    ports:
-      - "127.0.0.1:${GYM_TASK2_PORT:-8080}:${CRM_INTERNAL_PORT:-8080}"
-    environment:
-      SPRING_PROFILES_ACTIVE: docker,task2
-      SERVER_PORT: "${CRM_INTERNAL_PORT:-8080}"
-      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
-      SPRING_DATASOURCE_USERNAME: ${MYSQL_USER}
-      SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD}
-      GYM_JWT_SECRET: ${GYM_JWT_SECRET:?GYM_JWT_SECRET is required}
-      GYM_CORS_ALLOWED_ORIGINS: ${GYM_CORS_ALLOWED_ORIGINS:-}
-      EUREKA_DEFAULT_ZONE: "http://eureka:${EUREKA_INTERNAL_PORT:-8761}/eureka/"
-      WORKLOAD_REBUILD_KEY: ${WORKLOAD_REBUILD_KEY:-}
-      ACTIVEMQ_BROKER_URL: "tcp://activemq:61616?connectionTimeout=1500&jms.connectResponseTimeout=1500&jms.sendTimeout=1500&jms.redeliveryPolicy.maximumRedeliveries=3&jms.redeliveryPolicy.initialRedeliveryDelay=1000&jms.redeliveryPolicy.redeliveryDelay=1000&jms.prefetchPolicy.queuePrefetch=1"
-      ACTIVEMQ_USER: crm
-      ACTIVEMQ_PASSWORD: ${ACTIVEMQ_CRM_PASSWORD:?Set ACTIVEMQ_CRM_PASSWORD}
-      GYM_MESSAGING_REQUEST_TIMEOUT: ${GYM_MESSAGING_REQUEST_TIMEOUT:-3s}
-    depends_on:
-      activemq:
-        condition: service_healthy
-      mysql:
-        condition: service_healthy
-      eureka:
-        condition: service_healthy
-      gym-workload:
-        condition: service_healthy
-    networks: [gym-network]
     restart: unless-stopped
 
 networks:

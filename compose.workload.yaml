@@ -1,0 +1,78 @@
+services:
+  mysql:
+    environment:
+      WORKLOAD_DB_PASSWORD: ${WORKLOAD_DB_PASSWORD:?Set WORKLOAD_DB_PASSWORD}
+    volumes:
+      - ./docker/mysql/init-workload.sh:/docker-entrypoint-initdb.d/init-workload.sh:ro
+
+  eureka:
+    profiles: [workload]
+    image: gym-discovery:${GYM_IMAGE_TAG:-1.0}
+    build:
+      context: ./discovery-server
+    ports:
+      - "127.0.0.1:${GYM_EUREKA_PORT:-18761}:${EUREKA_INTERNAL_PORT:-8761}"
+    environment:
+      SERVER_PORT: "${EUREKA_INTERNAL_PORT:-8761}"
+    networks: [gym-network]
+    restart: unless-stopped
+
+  gym-workload:
+    profiles: [workload]
+    image: gym-workload:${GYM_IMAGE_TAG:-1.0}
+    build:
+      context: ../gym-workload
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      SERVER_PORT: "${WORKLOAD_INTERNAL_PORT:-8082}"
+      EUREKA_DEFAULT_ZONE: "http://eureka:${EUREKA_INTERNAL_PORT:-8761}/eureka/"
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/gym_workload?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      SPRING_DATASOURCE_USERNAME: gym_workload
+      SPRING_DATASOURCE_PASSWORD: ${WORKLOAD_DB_PASSWORD:?Set WORKLOAD_DB_PASSWORD}
+      ACTIVEMQ_BROKER_URL: "tcp://activemq:61616?connectionTimeout=1500&jms.connectResponseTimeout=1500&jms.sendTimeout=1500&jms.redeliveryPolicy.maximumRedeliveries=3&jms.redeliveryPolicy.initialRedeliveryDelay=1000&jms.redeliveryPolicy.redeliveryDelay=1000&jms.prefetchPolicy.queuePrefetch=1"
+      ACTIVEMQ_USER: workload
+      ACTIVEMQ_PASSWORD: ${ACTIVEMQ_WORKLOAD_PASSWORD:?Set ACTIVEMQ_WORKLOAD_PASSWORD}
+      WORKLOAD_LISTENER_CONCURRENCY: ${WORKLOAD_LISTENER_CONCURRENCY:-1}
+      WORKLOAD_LISTENER_MAX_CONCURRENCY: ${WORKLOAD_LISTENER_MAX_CONCURRENCY:-1}
+    depends_on:
+      eureka:
+        condition: service_healthy
+      mysql:
+        condition: service_healthy
+      activemq:
+        condition: service_healthy
+    networks: [gym-network]
+    restart: unless-stopped
+
+  gym-crm-workload:
+    profiles: [workload]
+    image: gym-crm:${GYM_IMAGE_TAG:-1.0}
+    build:
+      context: .
+    ports:
+      - "127.0.0.1:${GYM_WORKLOAD_CRM_PORT:-${GYM_TASK2_PORT:-8080}}:${CRM_INTERNAL_PORT:-8080}"
+    environment:
+      SPRING_PROFILES_ACTIVE: docker,workload
+      SERVER_PORT: "${CRM_INTERNAL_PORT:-8080}"
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      SPRING_DATASOURCE_USERNAME: ${MYSQL_USER}
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD}
+      GYM_JWT_SECRET: ${GYM_JWT_SECRET:?GYM_JWT_SECRET is required}
+      GYM_CORS_ALLOWED_ORIGINS: ${GYM_CORS_ALLOWED_ORIGINS:-}
+      EUREKA_DEFAULT_ZONE: "http://eureka:${EUREKA_INTERNAL_PORT:-8761}/eureka/"
+      WORKLOAD_REBUILD_KEY: ${WORKLOAD_REBUILD_KEY:-}
+      ACTIVEMQ_BROKER_URL: "tcp://activemq:61616?connectionTimeout=1500&jms.connectResponseTimeout=1500&jms.sendTimeout=1500&jms.redeliveryPolicy.maximumRedeliveries=3&jms.redeliveryPolicy.initialRedeliveryDelay=1000&jms.redeliveryPolicy.redeliveryDelay=1000&jms.prefetchPolicy.queuePrefetch=1"
+      ACTIVEMQ_USER: crm
+      ACTIVEMQ_PASSWORD: ${ACTIVEMQ_CRM_PASSWORD:?Set ACTIVEMQ_CRM_PASSWORD}
+      GYM_MESSAGING_REQUEST_TIMEOUT: ${GYM_MESSAGING_REQUEST_TIMEOUT:-3s}
+    depends_on:
+      activemq:
+        condition: service_healthy
+      mysql:
+        condition: service_healthy
+      eureka:
+        condition: service_healthy
+      gym-workload:
+        condition: service_healthy
+    networks: [gym-network]
+    restart: unless-stopped
