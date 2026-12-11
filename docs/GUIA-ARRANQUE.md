@@ -1,22 +1,31 @@
 # Guía de arranque de Gym CRM, Workload y Reports
 
-Abre Docker Desktop con el motor Linux activo y coloca `gym-crm`, `gym-workload` y `gym-reports` en el mismo directorio. Ejecuta los comandos desde la raíz de `gym-crm`.
+Abre Docker Desktop con el motor Linux activo y coloca `gym-crm` y `gym-reports` en el mismo directorio. Para las pruebas de Workload, coloca también `gym-workload` en ese directorio. Ejecuta los comandos desde la raíz de `gym-crm`.
 
 ## Arrancar en Windows
 
-El lanzador funciona con Windows PowerShell 5.1 y PowerShell 7. Genera un archivo de entorno local en `data/` por modo y conserva sus valores si ya existe.
+El lanzador funciona con Windows PowerShell 5.1 y PowerShell 7. Genera `data/<proyecto>.env` y reutiliza ese archivo en arranques posteriores. Los modos tienen proyectos, redes, volúmenes, etiquetas y puertos propios.
 
-Ejecuta el comando del modo que quieras probar.
+El lanzador arranca Reports como despliegue principal. Usa `-Mode Workload` para probar Workload en su proyecto de compatibilidad.
 
 ```powershell
-# CRM con Workload
+# CRM con Reports
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\postman\Start-GymPostman.ps1
 
-# CRM con Reports
-powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\postman\Start-GymPostman.ps1 -Mode Reports
+# CRM con Workload para pruebas de regresión
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\postman\Start-GymPostman.ps1 -Mode Workload
 ```
 
-Comprueba que [Actuator de CRM](http://127.0.0.1:28080/actuator/health) devuelva `200` con `status: UP`. El grupo `gym-postman` en Docker Desktop debe mostrar dos réplicas del servicio elegido. Con una base nueva, `task2` devuelve `503` en reportes hasta aplicar el [snapshot inicial](messaging-operations.md#workload-with-two-consumers). Usa el puerto publicado por el lanzador si aplicas ese procedimiento desde la terminal.
+| Modo | Proyecto Compose | Servicio CRM | Salud de CRM | Réplicas |
+| --- | --- | --- | --- | --- |
+| Workload | `gym-postman-workload` | `gym-crm-workload` | [Puerto 28081](http://127.0.0.1:28081/actuator/health) | 2 de `gym-workload` |
+| Reports | `gym-postman-reports` | `gym-crm` | [Puerto 28082](http://127.0.0.1:28082/actuator/health) | 2 de `gym-reports` |
+
+Comprueba que Actuator devuelva `200` con `status: UP` y que Docker Desktop muestre las dos réplicas sanas. Con una base nueva, Workload devuelve `503` en reportes hasta aplicar el [snapshot inicial](messaging-operations.md#workload-with-two-consumers). En Reports, la primera clase se proyecta en cuanto se consume su alta.
+
+Para usar otro proyecto, pasa `-ProjectName <nombre>`. Si los puertos predeterminados están ocupados, usa `-PrepareOnly` y elige puertos libres en el archivo generado antes de arrancar. El lanzador verifica la propiedad de las redes y volúmenes y revisa los montajes de cualquier contenedor existente. Para arrancar con volúmenes nuevos, elige otro nombre de proyecto.
+
+Usa `GYM_WORKLOAD_CRM_PORT` para elegir el puerto de CRM en modo Workload. Compose acepta `GYM_TASK2_PORT` como alias para los archivos de entorno anteriores.
 
 Cuando el entorno esté arriba, continúa con la [guía de pruebas manuales de Postman](../postman/pruebas-manuales-postman.md).
 
@@ -26,20 +35,20 @@ Si ya tienes el archivo de entorno del modo elegido, ejecuta su comando. Puedes 
 
 ```powershell
 # CRM con Workload
-docker compose --env-file .\data\postman-local.env -p gym-postman --profile task2 up --build -d --wait --scale gym-workload=2 main-task2
+docker compose --env-file .\data\gym-postman-workload.env -p gym-postman-workload -f compose.yaml -f compose.workload.yaml --profile workload up --build -d --wait --scale gym-workload=2 gym-crm-workload
 
 # CRM con Reports
-docker compose --env-file .\data\postman-reports.env -p gym-postman up --build -d --wait --scale reports=2 main
+docker compose --env-file .\data\gym-postman-reports.env -p gym-postman-reports up --build -d --wait --scale gym-reports=2 gym-crm
 ```
 
-Detén el modo activo antes de cambiar de topología. El comando `down` conserva los volúmenes.
+Puedes detener cada proyecto por separado. El comando `down` conserva sus volúmenes.
 
 ```powershell
 # Detener CRM con Workload
-docker compose --env-file .\data\postman-local.env -p gym-postman --profile task2 down
+docker compose --env-file .\data\gym-postman-workload.env -p gym-postman-workload -f compose.yaml -f compose.workload.yaml --profile workload down
 
 # Detener CRM con Reports
-docker compose --env-file .\data\postman-reports.env -p gym-postman down
+docker compose --env-file .\data\gym-postman-reports.env -p gym-postman-reports down
 ```
 
 ## Arranque independiente en `dev`

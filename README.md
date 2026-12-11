@@ -1,183 +1,113 @@
 # Gym CRM
 
-CRM exposes the public API for accounts, scheduling, and trainer reports. It stores the schedule in MySQL and uses ActiveMQ Classic for both JMS integration modes. In task2, Workload consumes changes and queries. In Reports mode, Reports handles trainer events and queries.
+Gym CRM manages trainee and trainer accounts, schedules training sessions, and exposes the public API for monthly trainer workload. CRM stores the agenda in MySQL and sends changes through ActiveMQ Classic. Gym Reports uses those changes to maintain monthly totals in MongoDB. The main deployment uses CRM and Reports. [Gym Reports](https://github.com/sofiamontieldev/gym-reports)
 
-## Quick start with Docker Compose
+## Features
 
-Start Docker and place `gym-workload` and `gym-reports` beside `gym-crm`. From `gym-crm`, copy [.env.example](.env.example) to `.env` and set the passwords and keys for your environment.
+- **Accounts and access** · Register trainees and trainers, sign in with generated credentials, and manage profiles, passwords, and account status.
+- **Trainer assignments** · View active trainers available to a trainee and replace the trainee's assigned trainer list.
+- **Training agenda** · Create sessions using the trainer's specialization, browse trainee or trainer schedules, and filter by date and participant. Deleting a trainee removes their sessions and publishes the corresponding cancellations.
+- **Monthly workload** · Query a trainer's accumulated minutes and hours. Reports adds new sessions, subtracts cancellations, and handles duplicate deliveries.
+- **Recovery** · CRM records report events in the same transaction as the agenda change and publishes them after commit. Operators can rebuild the monthly summaries from the CRM agenda and recover eligible messages from the dead-letter queue. [Messaging operations](docs/messaging-operations.md)
 
-**CRM with Workload**
+## Prerequisites
 
-```sh
-docker compose --profile task2 up --build -d --wait --scale gym-workload=2 main-task2
+- For the full platform, use Docker with Linux containers and a Compose installation that supports `up --wait`. The platform runs MySQL 8.4, MongoDB 8.0 as a single-node replica set, and ActiveMQ Classic 6.2.0.
+- Keep the corresponding Task NoSQL revisions of `gym-crm` and `gym-reports` in sibling directories. The Windows launcher creates local credentials and selects ports. [Gym Reports repository](https://github.com/sofiamontieldev/gym-reports)
+- For development from source, use JDK 21 and Maven 3.9. The CRM application uses Spring Boot 4.2.0.
+
+## Quick start
+
+Run the commands from the `gym-crm` root. Both startup options build the applications and start two Reports replicas. The health check should return `UP`.
+
+**Windows PowerShell.** The launcher creates `data/gym-postman-reports.env` on first use and publishes CRM on port `28082` by default.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\postman\Start-GymPostman.ps1
+Invoke-RestMethod http://127.0.0.1:28082/actuator/health
 ```
 
-On a fresh database, run the protected [initial rebuild](docs/messaging-operations.md#workload-with-two-consumers). The report endpoint returns `503` until Workload applies the first snapshot.
-
-**CRM with Reports**
+**Docker Compose directly.** On the first run, copy `.env.example` to `.env` and set the MySQL, MongoDB, and ActiveMQ credentials listed in the template. Set `GYM_JWT_SECRET` to a Base64-encoded secret of at least 32 bytes. Set `WORKLOAD_REBUILD_KEY` to a secret of at least 32 characters if you need to rebuild reports. The default CRM port is `8080`. [Environment template](.env.example) · [Startup and shutdown guide](docs/GUIA-ARRANQUE.md)
 
 ```sh
-docker compose up --build -d --wait --scale reports=2 main
+docker compose up --build -d --wait --scale gym-reports=2 gym-crm
+curl --fail http://127.0.0.1:8080/actuator/health
 ```
 
-In either mode, check [CRM health](http://127.0.0.1:8080/actuator/health) at the configured CRM port and use the CRM API for scheduling and report queries. Stop the current stack with `docker compose down` (include `--profile task2` for Workload) before switching modes.
+## Try the public API
 
-Use the [Windows startup guide](docs/GUIA-ARRANQUE.md) for the Docker launcher and the [Postman guide](postman/pruebas-manuales-postman.md) for manual regression tests. See the [messaging operations guide](docs/messaging-operations.md) for rebuilds, manual DLQ recovery and automated checks, and the [JMS contracts](docs/messaging-contracts.md) for message examples.
+Open Swagger UI on your CRM port. Registration and login are public. Use the access token returned by login as a Bearer token for the protected routes. [Swagger UI with the Windows launcher](http://127.0.0.1:28082/swagger-ui/index.html) · [Swagger UI with direct Compose](http://127.0.0.1:8080/swagger-ui/index.html)
 
-## Run CRM without Docker
+1. Register a trainee and a trainer with specialization `YOGA` using `POST /api/v1/trainees` and `POST /api/v1/trainers`. Sign in as the trainee using `POST /api/v1/auth/login`.
+2. Use `POST /api/v1/trainings` to record a 60-minute session for those two accounts. Replace the example usernames with the ones returned at registration.
+3. Use `GET /api/v1/reports/trainers/{trainerUsername}/workload?year=2026&month=10` for the same trainer and month. After Reports consumes the event, the period shows `trainingDuration: 60` and `trainingHours: 1.00` for a trainer with no other sessions that month. If the report is still missing or the total is unchanged, retry the GET.
 
-From the repository root, use JDK 21 and Maven 3.9.
+The training request uses an ISO calendar date and a positive duration in minutes.
 
-```bash
+```json
+{
+  "traineeUsername": "Luis.Perez",
+  "trainerUsername": "Ana.Lopez",
+  "trainingName": "Intro to Yoga",
+  "trainingDate": "2026-10-20",
+  "trainingDuration": 60
+}
+```
+
+For the end-to-end regression, set `mode=reports` and `crm_base_url` to your CRM base URL in the Postman collection. Run folders `00 → 01 → 03 → 04 → 05B` in order. The total goes from **60 to 105 to 60 minutes** as the demo records two classes and deletes only the trainee with the 45-minute class. [Postman setup and Newman command](postman/pruebas-manuales-postman.md)
+
+## API endpoints
+
+Registration and login are public. The other business endpoints require `Authorization: Bearer <JWT>`. Profile, assignment, and schedule routes under an account's username require that account's token. Use OpenAPI for request and response schemas. [OpenAPI with the Windows launcher](http://127.0.0.1:28082/v3/api-docs) · [OpenAPI with direct Compose](http://127.0.0.1:8080/v3/api-docs)
+
+| Area | Method and path | Success | Purpose |
+| --- | --- | --- | --- |
+| Accounts | `POST /api/v1/trainees` | `201` | Register a trainee and return generated credentials. |
+| Accounts | `POST /api/v1/trainers` | `201` | Register a trainer with a specialization and return generated credentials. |
+| Authentication | `POST /api/v1/auth/login` | `200` | Authenticate and return an access token. |
+| Authentication | `PUT /api/v1/auth/password` | `200` | Change the authenticated user's password. |
+| Authentication | `POST /api/v1/auth/logout` | `204` | Invalidate the authenticated user's tokens. |
+| Profiles | `GET`, `PUT /api/v1/trainees/{username}` | `200` | Read or update the trainee profile. |
+| Profiles | `GET`, `PUT /api/v1/trainers/{username}` | `200` | Read or update the trainer profile. Specialization is read-only after registration. |
+| Profiles | `PATCH /api/v1/users/{username}/status` | `200` | Change the account's active status. |
+| Profiles | `DELETE /api/v1/trainees/{username}` | `200` | Delete the trainee and their training sessions. |
+| Assignments | `GET /api/v1/trainees/{username}/available-trainers` | `200` | List active trainers who are not assigned to the trainee. |
+| Assignments | `PUT /api/v1/trainees/{username}/trainers` | `200` | Replace the trainee's trainer list. |
+| Schedule | `POST /api/v1/trainings` | `200` | Create a training session. |
+| Schedule | `GET /api/v1/trainees/{username}/trainings` | `200` | List the trainee's sessions by date range, trainer username, or training type. |
+| Schedule | `GET /api/v1/trainers/{username}/trainings` | `200` | List the trainer's sessions by date range or trainee username. |
+| Catalog | `GET /api/v1/training-types` | `200` | List the available training types. |
+| Reports | `GET /api/v1/reports/trainers/{trainerUsername}/workload` | `200` | Return monthly minutes and hours. Filter by `year` and optionally `month`. |
+
+`POST /internal/workload/rebuild` requires `X-Workload-Rebuild-Key` and returns the number of trainers and sessions in the snapshot. Use it to rebuild Reports from an existing agenda. A fresh Reports deployment processes training events immediately as they arrive. [Rebuild procedure](docs/messaging-operations.md#rebuild-reports-from-crm)
+
+## Develop and verify
+
+The `dev` profile runs on port `8080` with in-memory H2 and a development JWT key. Use it for accounts and scheduling. Use the Compose stack for the reporting flow.
+
+```sh
 mvn spring-boot:run "-Dspring-boot.run.profiles=dev"
 ```
 
-The `dev` profile uses in-memory H2 and a development JWT signing key. Use it to test accounts and scheduling at [localhost:8080](http://localhost:8080/swagger-ui/index.html). The report endpoint is available in the integrated Docker stacks.
+Run the test commands from the CRM root in a separate terminal.
 
-Run `mvn clean verify` to execute the tests and check the 80% line coverage requirement. JaCoCo writes the report to `target/site/jacoco/index.html`.
-
-## Test the main workflow
-
-Run these commands in PowerShell 7 with CRM running. If you started the `task2` stack, load the schedule into Workload first.
-
-```powershell
-$crm = 'http://localhost:8080'
-$trainee = Invoke-RestMethod "$crm/api/v1/trainees" -Method Post -ContentType 'application/json' `
-    -Body '{"firstName":"Luis","lastName":"Perez","dateOfBirth":"1995-04-12","address":"Bogota"}'
-$trainer = Invoke-RestMethod "$crm/api/v1/trainers" -Method Post -ContentType 'application/json' `
-    -Body '{"firstName":"Ana","lastName":"Lopez","specialization":"YOGA"}'
-
-$login = Invoke-RestMethod "$crm/api/v1/auth/login" -Method Post -ContentType 'application/json' `
-    -Body (@{ username = $trainee.username; password = $trainee.password } | ConvertTo-Json)
-$auth = @{ Authorization = "Bearer $($login.accessToken)" }
-
-$session = @{
-    traineeUsername = $trainee.username
-    trainerUsername = $trainer.username
-    trainingName = 'Intro to Yoga'
-    trainingDate = '2026-12-03'
-    trainingDuration = 45
-} | ConvertTo-Json
-Invoke-RestMethod "$crm/api/v1/trainings" -Method Post -ContentType 'application/json' `
-    -Headers $auth -Body $session
-Invoke-RestMethod "$crm/api/v1/trainees/$($trainee.username)/trainings" -Headers $auth
-```
-
-Registration returns HTTP `201` with generated credentials. Keep each password from its registration response. Login returns HTTP `200` with a token that expires after 30 minutes by default.
-
-```json
-{"username": "Luis.Perez", "password": "A9b3D7x2Q!"}
-```
-
-```json
-{"accessToken": "<JWT>", "tokenType": "Bearer", "expiresIn": 1800}
-```
-
-Creating a training returns HTTP `200` with the training object. The schedule query returns HTTP `200` with an array of those objects. The training type matches the trainer's specialization. Send `trainingDuration` as a positive integer in minutes.
-
-```json
-{
-  "trainingName": "Intro to Yoga",
-  "trainingDate": "2026-12-03",
-  "trainingType": "YOGA",
-  "trainingDuration": 45,
-  "traineeName": "Luis.Perez",
-  "trainerName": "Ana.Lopez"
-}
-```
-
-In the `task2` stack, query the monthly report with the same user token.
-
-```powershell
-$reportUrl = "$crm/api/v1/reports/trainers/$($trainer.username)/workload?year=2026&month=12"
-Invoke-RestMethod $reportUrl -Headers $auth | ConvertTo-Json -Depth 5
-```
-
-The 45-minute session produces this HTTP `200` response.
-
-```json
-{
-  "trainerUsername": "Ana.Lopez",
-  "firstName": "Ana",
-  "lastName": "Lopez",
-  "status": "ACTIVE",
-  "unit": "MINUTES",
-  "periods": [{"year": 2026, "month": 12, "trainingDuration": 45, "trainingHours": 0.75}]
-}
-```
-
-In the Reports stack, the same endpoint returns totals in minutes and omits `trainingHours`. In `task2`, a response with `X-Workload-Sync: pending` means CRM has saved the schedule change and will retry delivery. The report updates after Workload applies the change.
-
-## API reference
-
-Send `Content-Type: application/json` for requests with a body and `Authorization: Bearer <JWT>` for protected routes. Profile and schedule routes under a username require that account's token. Registration and login are public.
-
-| Method and path | Success | Request or response |
-| --- | --- | --- |
-| `POST /api/v1/trainees` | `201` | Registers a trainee and returns `username` and `password`. The `dateOfBirth` and `address` fields are optional. |
-| `POST /api/v1/trainers` | `201` | Registers a trainer and returns `username` and `password`. The allowed values for `specialization` are `FITNESS`, `YOGA`, `ZUMBA`, `STRETCHING`, and `RESISTANCE`. |
-| `POST /api/v1/auth/login` | `200` | Takes `username` and `password`. Returns `accessToken`, `tokenType`, and `expiresIn` in seconds. |
-| `PUT /api/v1/auth/password` | `200` | Changes the password and returns `{"message":"Password changed"}`. |
-| `POST /api/v1/auth/logout` | `204` | Invalidates the account's tokens. Empty response body. |
-| `GET /api/v1/trainees/{username}` | `200` | Returns `firstName`, `lastName`, `dateOfBirth`, `address`, `active`, and `trainers`. |
-| `PUT /api/v1/trainees/{username}` | `200` | Updates the profile and returns the same fields as GET, plus `username`. |
-| `DELETE /api/v1/trainees/{username}` | `200` | Deletes the trainee and their training sessions. Returns `{"message":"Trainee deleted"}`. |
-| `GET /api/v1/trainers/{username}` | `200` | Returns `firstName`, `lastName`, `specialization`, `active`, and `trainees`. |
-| `PUT /api/v1/trainers/{username}` | `200` | Updates the profile and returns the same fields as GET, plus `username`. |
-| `GET /api/v1/trainees/{username}/available-trainers` | `200` | Lists active trainers who are available for assignment to the trainee. |
-| `PUT /api/v1/trainees/{username}/trainers` | `200` | Replaces the assigned trainers and returns the updated list. An empty array clears the assignments. |
-| `GET /api/v1/trainees/{username}/trainings` | `200` | Lists training sessions. Optional filters are `fromDate`, `toDate`, `trainerName`, and `trainingType`. |
-| `GET /api/v1/trainers/{username}/trainings` | `200` | Lists training sessions. Optional filters are `fromDate`, `toDate`, and `traineeName`. |
-| `POST /api/v1/trainings` | `200` | Creates and returns a training session. Any active user can call it. |
-| `PATCH /api/v1/users/{username}/status` | `200` | Changes the account status and returns `{"message":"User deactivated"}` or `{"message":"User activated"}`. |
-| `GET /api/v1/training-types` | `200` | Lists training types with `id` and `trainingTypeName`. |
-| `GET /api/v1/reports/trainers/{trainerUsername}/workload` | `200` | Returns a report in the integrated stacks. Optional filters are `year` (1–9999) and `month` (1–12). Filtering by `month` requires `year`. |
-| `POST /internal/workload/rebuild` | `200` | Loads the schedule into Workload in `task2`. Uses `X-Workload-Rebuild-Key` and returns `trainers` and `trainings` counts. |
-
-Dates use `YYYY-MM-DD`. The `trainerName` and `traineeName` filters take usernames. Trainer lists include `username`, `firstName`, `lastName`, and `specialization`. Trainee lists include `username`, `firstName`, and `lastName`.
-
-### JSON update requests
-
-| Method and path | Example body |
+| Check | Command |
 | --- | --- |
-| `PUT /api/v1/auth/password` | `{"username":"Luis.Perez","oldPassword":"A9b3D7x2Q!","newPassword":"GymDemo42!"}` |
-| `PUT /api/v1/trainees/Luis.Perez` | `{"firstName":"Luis","lastName":"Perez","dateOfBirth":"1995-04-12","address":"Bogota","active":true}` |
-| `PUT /api/v1/trainers/Ana.Lopez` | `{"firstName":"Ana","lastName":"Lopez","active":true}` |
-| `PUT /api/v1/trainees/Luis.Perez/trainers` | `{"trainerUsernames":["Ana.Lopez"]}` |
-| `PATCH /api/v1/users/Luis.Perez/status` | `{"active":false}` |
+| Unit tests and coverage report | `mvn clean test jacoco:report` |
+| Build, integration tests, and coverage gate | `mvn clean verify` |
 
-The new password must be 10 characters long. Changing it, logging out, or deactivating the account invalidates the account's tokens.
+`mvn clean verify` requires Docker for integration tests. JaCoCo enforces 80% unit-test line coverage and writes the report to `target/site/jacoco/index.html`. To include the CRM–Reports acceptance and dead-letter queue tests, build Reports and supply `gym.reports.jar`. The Workload parity test also requires `gym.workload.jar`. [Commands to build and supply both JARs](docs/messaging-operations.md#test-commands)
 
-### Errors and diagnostics
+## Operate and contribute
 
-| Code | Meaning |
-| --- | --- |
-| `400` | Invalid JSON, missing required fields, or invalid filters. |
-| `401` | Invalid credentials, inactive account, or missing, invalid, or expired token. |
-| `403` | The request targets another user's account or supplies an invalid rebuild key. |
-| `404` | The requested resource does not exist. |
-| `405` | The route does not support the HTTP method used. |
-| `409` | A `PATCH` requests the account's current status. |
-| `415` | The endpoint does not support the request's content type. |
-| `502` | CRM receives an unexpected response from Workload. |
-| `503` | The workload service is unavailable or Workload is waiting for the initial schedule. |
-| `504` | The call to Workload timed out. |
+CRM exposes public `/actuator/health` and `/actuator/info` endpoints. `/actuator/metrics` and `/actuator/prometheus` require a Bearer token. Keep passwords and keys in local configuration. Use the internal `transactionId` to match CRM and Reports logs. [Messaging operations](docs/messaging-operations.md)
 
-Errors use `application/problem+json` with English messages. Use the `X-Transaction-Id` response header to find the request in CRM and Workload logs.
+From the CRM root, inspect logs for the default Windows launcher project. For direct Compose, omit `--env-file` and `-p`.
 
-A failed sign-in returns `401` with `Sign-in failed. Check your username and password and try again.` On a protected route, an invalid or expired token returns `401` with problem type `/problems/invalid-access-token` and `WWW-Authenticate: Bearer error="invalid_token"`.
-
-A request without a token on a protected route returns `401` with `WWW-Authenticate: Bearer` and this response body.
-
-```json
-{
-  "type": "/problems/authentication-required",
-  "title": "Unauthorized",
-  "status": 401,
-  "detail": "Sign in to get an access token and send it as a Bearer token.",
-  "instance": "/api/v1/training-types",
-  "transactionId": "bd82a925-fbd3-4f16-80b7-522e0bc323ec"
-}
+```sh
+docker compose --env-file data/gym-postman-reports.env -p gym-postman-reports logs --tail 100 gym-crm gym-reports
 ```
 
-[OpenAPI](http://localhost:8080/v3/api-docs), [health](http://localhost:8080/actuator/health), and [application info](http://localhost:8080/actuator/info) are public. `/actuator/metrics` and `/actuator/prometheus` require a valid JWT.
+- `src/main/java/com/epam/gymcrm/` contains the API, agenda, and JMS integrations. `src/main/resources/` contains profile configuration.
+- `src/test/` contains unit and integration tests. `docs/` and `postman/` contain operating instructions and the end-to-end regression collection.
+- Update the relevant contract and integration tests together when changing message fields or delivery behavior. The separate Workload deployment supports regression and parity checks. [JMS contracts](docs/messaging-contracts.md) · [Workload compatibility](docs/messaging-operations.md#workload-with-two-consumers)
