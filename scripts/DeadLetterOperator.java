@@ -8,16 +8,27 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.DriverManager;
+import java.sql.SQLException;
+import java.time.LocalDate;
+import java.util.Objects;
 import java.util.UUID;
 
 class DeadLetterOperator {
 
     private static final String WORKLOAD_QUEUE = "workload.changes";
     private static final String REPORTS_QUEUE = "trainer.workload";
+    private static final String REPORTS_TYPE = "trainer-workload-v2";
+    private static final String VERIFIED_OUTBOX = """
+            select id, operation_id, transaction_id, kind, trainer_username, trainer_first_name,
+                   trainer_last_name, active, training_id, training_date, training_duration
+            from workload_outbox where operation_id = ?
+            """;
     private static final int TIMEOUT_MILLIS = 5000;
     private static final JsonMapper JSON = JsonMapper.builder()
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
@@ -101,13 +112,22 @@ class DeadLetterOperator {
             while (messages.hasMoreElements()) {
                 Message message = (Message) messages.nextElement();
                 String reason = switch (message.getStringProperty("failureReason")) {
+                    case "INVALID_TYPE" -> "INVALID_TYPE";
                     case "INVALID_JSON" -> "INVALID_JSON";
                     case "INVALID_FIELDS" -> "INVALID_FIELDS";
+                    case "IDENTITY_MISMATCH" -> "IDENTITY_MISMATCH";
                     case "CONFLICT" -> "CONFLICT";
                     case null, default -> "BROKER_DEAD_LETTER";
                 };
-                System.out.printf("%s operationId=%s queue=%s reason=%s%n",
+                System.out.printf("%s operationId=%s queue=%s reason=%s",
                         message.getJMSMessageID(), canonicalId(message.getStringProperty("operationId")), dlq, reason);
+                if (dlq.equals("DLQ." + REPORTS_QUEUE)) {
+                    String type = REPORTS_TYPE.equals(message.getStringProperty("_type")) ? REPORTS_TYPE : "unverified";
+                    System.out.printf(" type=%s sequence=%s trainingId=%s transactionId=%s", type,
+                            positiveHeader(message, "sequence"), positiveHeader(message, "trainingId"),
+                            canonicalId(message.getStringProperty("transactionId")));
+                }
+                System.out.println();
             }
             return null;
         });
@@ -135,27 +155,50 @@ class DeadLetterOperator {
         if (operationId == null) {
             throw new IllegalArgumentException("The corrected message must contain a canonical UUID in " + idField + ".");
         }
-        validateReplayFields(corrected, reports);
+        ObjectNode expected = reports ? reportsOutboxEvent(operationId) : null;
+        if (reports) {
+            verifyCorrection(expected, corrected);
+        } else {
+            validateWorkloadFields(corrected);
+        }
+        String replacementBody = reports ? JSON.writeValueAsString(expected) : body;
 
         jms.setSessionTransacted(true);
         jms.execute(session -> {
             try (var consumer = session.createConsumer(session.createQueue(dlq), selector)) {
-                Message existing = consumer.receive(TIMEOUT_MILLIS);
-                if (existing == null) {
-                    throw new IllegalStateException("No DLQ message matches the selected ID.");
-                }
-                verifyIdentity(existing, corrected, idField, operationId, reports);
-                var replacement = session.createTextMessage(body);
-                replacement.setStringProperty("operationId", operationId);
-                if (reports) {
-                    replacement.setStringProperty("_type", "trainer-workload-v1");
-                }
-                try (var producer = session.createProducer(session.createQueue(source))) {
-                    producer.send(replacement);
+                try {
+                    Message existing = consumer.receive(TIMEOUT_MILLIS);
+                    if (existing == null) {
+                        throw new IllegalStateException("No DLQ message matches the selected ID.");
+                    }
+                    int attempt = reports ? existing.getIntProperty("JMSXDeliveryCount") : 0;
+                    var replacement = session.createTextMessage(replacementBody);
+                    replacement.setStringProperty("operationId", operationId);
+                    if (reports) {
+                        verifyReportsIdentity(existing, expected);
+                        setReportsProperties(replacement, expected);
+                    } else {
+                        verifyWorkloadIdentity(existing, corrected, operationId);
+                    }
+                    try (var producer = session.createProducer(session.createQueue(source))) {
+                        producer.send(replacement);
+                    }
                     session.commit();
+                    if (reports) {
+                        System.out.printf("Replayed operationId=%s source=%s transactionId=%s attempt=%d result=sent%n",
+                                operationId, source, stringField(expected, "transactionId"), attempt);
+                    } else {
+                        System.out.printf("Replayed operationId=%s source=%s%n", operationId, source);
+                    }
+                    return null;
+                } catch (JMSException | RuntimeException exception) {
+                    try {
+                        session.rollback();
+                    } catch (JMSException rollback) {
+                        exception.addSuppressed(rollback);
+                    }
+                    throw exception;
                 }
-                System.out.printf("Replayed operationId=%s source=%s%n", operationId, source);
-                return null;
             }
         }, true);
     }
@@ -167,16 +210,7 @@ class DeadLetterOperator {
         throw new IllegalArgumentException("The selected message has no text body.");
     }
 
-    private static void validateReplayFields(JsonNode corrected, boolean reports) {
-        if (reports) {
-            switch (corrected.path("eventType").asString("")) {
-                case "TRAINING_ADDED" -> requirePositive(corrected.path("trainingDuration"), "trainingDuration");
-                case "TRAINER_STATUS_CHANGED" -> { }
-                default -> throw new IllegalArgumentException("The corrected message has an unsupported eventType.");
-            }
-            return;
-        }
-
+    private static void validateWorkloadFields(JsonNode corrected) {
         requirePositive(corrected.path("sequence"), "sequence");
         boolean hasChange = corrected.path("change").isObject();
         boolean hasProfile = corrected.path("profile").isObject();
@@ -188,11 +222,11 @@ class DeadLetterOperator {
         }
     }
 
-    private static void verifyIdentity(Message existing, JsonNode corrected, String idField, String operationId,
-            boolean reports) throws JMSException {
+    private static void verifyWorkloadIdentity(Message existing, JsonNode corrected, String operationId)
+            throws JMSException {
         JsonNode original = readObject(textBody(existing));
         String headerId = canonicalId(existing.getStringProperty("operationId"));
-        String bodyId = canonicalId(stringField(original, idField));
+        String bodyId = canonicalId(stringField(original, "operationId"));
         if (headerId == null && bodyId == null) {
             throw new IllegalArgumentException("The original operation ID cannot be verified. Leave the item in the DLQ.");
         }
@@ -202,22 +236,151 @@ class DeadLetterOperator {
         if (original == null) {
             return;
         }
-        if (reports) {
-            String originalType = stringField(original, "eventType");
-            if (originalType != null && !originalType.equals(stringField(corrected, "eventType"))) {
-                throw new IllegalArgumentException("The corrected event type differs from the original.");
+        JsonNode sequence = original.path("sequence");
+        if (sequence.isIntegralNumber() && sequence.canConvertToLong()
+                && sequence.longValue() != corrected.path("sequence").longValue()) {
+            throw new IllegalArgumentException("The corrected sequence differs from the original.");
+        }
+        if (original.path("change").isObject() && !corrected.path("change").isObject()
+                || original.path("profile").isObject() && !corrected.path("profile").isObject()) {
+            throw new IllegalArgumentException("The corrected Workload command type differs from the original.");
+        }
+    }
+
+    private static ObjectNode reportsOutboxEvent(String operationId) {
+        String url = requiredEnvironment("GYM_DLQ_OUTBOX_JDBC_URL");
+        String user = requiredEnvironment("GYM_DLQ_OUTBOX_USER");
+        String password = requiredEnvironment("GYM_DLQ_OUTBOX_PASSWORD");
+        try (var connection = DriverManager.getConnection(url, user, password)) {
+            connection.setReadOnly(true);
+            try (var statement = connection.prepareStatement(VERIFIED_OUTBOX)) {
+                statement.setQueryTimeout(TIMEOUT_MILLIS / 1000);
+                statement.setString(1, operationId);
+                try (var row = statement.executeQuery()) {
+                    if (!row.next() || !operationId.equals(row.getString("operation_id"))) {
+                        throw unverifiable("No matching CRM outbox operation");
+                    }
+                    long sequence = row.getLong("id");
+                    String transactionId = row.getString("transaction_id");
+                    String eventType = switch (row.getString("kind")) {
+                        case "REPORT_ADD" -> "TRAINING_ADDED";
+                        case "REPORT_DELETE" -> "TRAINING_CANCELLED";
+                        case "REPORT_PROFILE" -> "TRAINER_STATUS_CHANGED";
+                        default -> throw unverifiable("The outbox operation is for a different route");
+                    };
+                    String canonicalTransaction = canonicalId(transactionId);
+                    if (canonicalTransaction == null || !canonicalTransaction.equals(transactionId) || sequence < 1) {
+                        throw unverifiable("The outbox row has no valid v2 identity");
+                    }
+                    var expected = JSON.createObjectNode()
+                            .put("eventId", operationId).put("eventType", eventType)
+                            .put("sequence", sequence).put("transactionId", transactionId)
+                            .put("trainerUsername", outboxText(row.getString("trainer_username")))
+                            .put("trainerFirstName", outboxText(row.getString("trainer_first_name")))
+                            .put("trainerLastName", outboxText(row.getString("trainer_last_name")))
+                            .put("trainerStatus", row.getBoolean("active") ? "ACTIVE" : "INACTIVE");
+                    if ("TRAINER_STATUS_CHANGED".equals(eventType)) {
+                        return expected.put("profileRevision", sequence);
+                    }
+                    long trainingId = row.getLong("training_id");
+                    var date = row.getObject("training_date", LocalDate.class);
+                    int minutes = row.getInt("training_duration");
+                    if (trainingId < 1 || date == null || date.getYear() < 1 || date.getYear() > 9999 || minutes < 1) {
+                        throw unverifiable("The outbox row has no valid class details");
+                    }
+                    return expected.put("trainingId", trainingId).put("trainingDate", date.toString())
+                            .put("trainingDuration", minutes);
+                }
             }
-        } else {
-            JsonNode sequence = original.path("sequence");
-            if (sequence.isIntegralNumber() && sequence.canConvertToLong()
-                    && sequence.longValue() != corrected.path("sequence").longValue()) {
-                throw new IllegalArgumentException("The corrected sequence differs from the original.");
-            }
-            if (original.path("change").isObject() && !corrected.path("change").isObject()
-                    || original.path("profile").isObject() && !corrected.path("profile").isObject()) {
-                throw new IllegalArgumentException("The corrected Workload command type differs from the original.");
+        } catch (SQLException exception) {
+            throw unverifiable("Cannot read the CRM outbox. Check its JDBC endpoint and read permissions");
+        }
+    }
+
+    private static void verifyCorrection(ObjectNode expected, JsonNode corrected) {
+        for (String field : expected.propertyNames()) {
+            JsonNode value = corrected.path(field);
+            JsonNode required = expected.path(field);
+            boolean matches = required.isIntegralNumber()
+                    ? Objects.equals(positiveValue(required), positiveValue(value))
+                    : required.equals(value);
+            if (!matches) {
+                throw unverifiable("The corrected " + field + " differs from the CRM outbox");
             }
         }
+        for (String field : new String[]{"trainingId", "trainingDate", "trainingDuration", "profileRevision"}) {
+            if (!expected.has(field) && corrected.hasNonNull(field)) {
+                throw unverifiable("The corrected event has an inapplicable " + field);
+            }
+        }
+    }
+
+    private static void verifyReportsIdentity(Message existing, ObjectNode expected) throws JMSException {
+        if (!REPORTS_TYPE.equals(existing.getStringProperty("_type"))) {
+            throw unverifiable("The DLQ message does not identify the Reports v2 contract");
+        }
+        JsonNode original = existing instanceof TextMessage text ? readObject(text.getText()) : null;
+        String headerId = canonicalId(existing.getStringProperty("operationId"));
+        String bodyId = canonicalId(stringField(original, "eventId"));
+        if (headerId == null && bodyId == null) {
+            throw unverifiable("The original operation ID cannot be verified");
+        }
+        String operationId = stringField(expected, "eventId");
+        verifyEvidence(headerId, operationId, "operationId");
+        verifyEvidence(bodyId, operationId, "eventId");
+        verifyEvidence(positiveHeader(existing, "sequence"), positiveValue(expected.path("sequence")), "sequence");
+        verifyEvidence(positiveHeader(existing, "trainingId"), positiveValue(expected.path("trainingId")), "trainingId");
+        String transactionId = stringField(expected, "transactionId");
+        verifyEvidence(canonicalId(existing.getStringProperty("transactionId")), transactionId, "transactionId");
+        if (original != null) {
+            verifyEvidence(positiveValue(original.path("sequence")), positiveValue(expected.path("sequence")), "sequence");
+            verifyEvidence(positiveValue(original.path("trainingId")), positiveValue(expected.path("trainingId")), "trainingId");
+            verifyEvidence(canonicalId(stringField(original, "transactionId")), transactionId, "transactionId");
+            verifyEvidence(stringField(original, "eventType"), stringField(expected, "eventType"), "eventType");
+            verifyEvidence(stringField(original, "trainerUsername"), stringField(expected, "trainerUsername"), "trainerUsername");
+        }
+    }
+
+    private static void setReportsProperties(Message replacement, ObjectNode event) throws JMSException {
+        replacement.setStringProperty("_type", REPORTS_TYPE);
+        replacement.setLongProperty("sequence", event.path("sequence").longValue());
+        replacement.setStringProperty("transactionId", stringField(event, "transactionId"));
+        if (event.has("trainingId")) {
+            replacement.setLongProperty("trainingId", event.path("trainingId").longValue());
+        }
+    }
+
+    private static void verifyEvidence(Object actual, Object expected, String field) {
+        if (actual != null && !actual.equals(expected)) {
+            throw unverifiable("The DLQ " + field + " differs from the CRM outbox");
+        }
+    }
+
+    private static Long positiveHeader(Message message, String field) throws JMSException {
+        return message.getObjectProperty(field) instanceof Long value && value > 0 ? value : null;
+    }
+
+    private static Long positiveValue(JsonNode value) {
+        return value.isIntegralNumber() && value.canConvertToLong() && value.longValue() > 0 ? value.longValue() : null;
+    }
+
+    private static String outboxText(String value) {
+        if (value == null || value.isBlank()) {
+            throw unverifiable("The outbox row has incomplete trainer details");
+        }
+        return value;
+    }
+
+    private static String requiredEnvironment(String name) {
+        String value = System.getenv(name);
+        if (value == null || value.isBlank()) {
+            throw unverifiable("Set " + name + " for read access to the CRM outbox");
+        }
+        return value;
+    }
+
+    private static IllegalArgumentException unverifiable(String reason) {
+        return new IllegalArgumentException(reason + ". The DLQ item was not replayed.");
     }
 
     private static void requirePositive(JsonNode value, String field) {
@@ -227,6 +390,9 @@ class DeadLetterOperator {
     }
 
     private static JsonNode readObject(String text) {
+        if (text == null) {
+            return null;
+        }
         try {
             var value = JSON.readTree(text);
             return value != null && value.isObject() ? value : null;
